@@ -1,11 +1,12 @@
 # Frontend Source
 
 ## Purpose
-Main client application codebase for the Face Match user interface.
+Main client application codebase for the Face Match multi-tenant user interface.
 
 ## Internal Architecture
-- `app`: Top-level page components, layout styling, and route pages.
-- `components`: Reusable UI building blocks and view components.
-- `hooks`: Custom React state and lifecycle hooks.
-- `lib`: Shared API clients, utility helpers, and TypeScript definitions.
-- `main.tsx`: React DOM application entry point with client-side routing.
+- `app`: Host-aware route pages (`hub/` for root domain, `client/` and `client/panel/` for client subdomains, `components/` for shared face-search studio primitives, `auth/callback/` for optional Google Drive OAuth).
+- `themes`: Visual identity registry (`siqui`, `anyclub`, `apogee`, `custom`) and vector brand marks.
+- `components`: Shared UI primitives, layout wrappers, and Siqui motion motifs.
+- `hooks`: Custom React state and OAuth hooks (`use-auth.ts`).
+- `lib`: Host detection (`host.ts`), same-origin multi-tenant API client (`tenant-api.ts`), legacy helpers (`api.ts`), types, and animations.
+- `main.tsx`: React DOM entry point routing between the Business Hub and Client Subdomain hubs.

@@ -1,19 +1,25 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { FaceSearchMatch, SearchResponse } from "@/lib/types";
 import { fadeInUp, springs } from "@/lib/animations";
-import { DaisyMark } from "@/components/theme/theme-motifs";
-import { SearchResultsGrid } from "./search-results-grid";
+import { ClientBrandMark } from "@/themes/brand-marks";
+import { CLIENT_THEMES } from "@/themes/registry";
+import { ClientThemeConfig } from "@/themes/types";
+import { ImageUrlBuilder, SearchResultsGrid } from "./search-results-grid";
 
 interface SearchResultsPanelProps {
   isSearching: boolean;
   searchResponse: SearchResponse | null;
   onOpenImage: (match: FaceSearchMatch) => void;
+  imageUrlBuilder?: ImageUrlBuilder;
+  theme?: ClientThemeConfig;
 }
 
 export function SearchResultsPanel({
   isSearching,
   searchResponse,
   onOpenImage,
+  imageUrlBuilder,
+  theme = CLIENT_THEMES.siqui,
 }: SearchResultsPanelProps) {
   const prefersReducedMotion = useReducedMotion();
 
@@ -28,17 +34,24 @@ export function SearchResultsPanel({
           exit="exit"
           className="space-y-4"
         >
-          <div className="flex items-center justify-between border-b border-[#211E1D]/8 pb-3">
-            <p className="text-sm font-medium text-[#211E1D]">
+          <div
+            className="flex items-center justify-between border-b pb-3"
+            style={{ borderColor: theme.border }}
+          >
+            <p className="text-sm font-medium" style={{ color: theme.ink }}>
               Buscando suas fotos...
             </p>
-            <span className="h-2.5 w-2.5 rounded-full bg-[#E6511A] animate-ping" />
+            <span
+              className="h-2.5 w-2.5 rounded-full animate-ping"
+              style={{ backgroundColor: theme.primary }}
+            />
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
             {[1, 2, 3, 4, 5, 6].map((item) => (
               <div
                 key={item}
-                className="aspect-4/3 rounded-2xl bg-[#F4EFE3] animate-pulse"
+                className="aspect-4/3 rounded-2xl animate-pulse"
+                style={{ backgroundColor: theme.surfaceMutedBg }}
               />
             ))}
           </div>
@@ -54,6 +67,8 @@ export function SearchResultsPanel({
           <SearchResultsGrid
             matches={searchResponse.matches}
             onOpenImage={onOpenImage}
+            imageUrlBuilder={imageUrlBuilder}
+            theme={theme}
           />
         </motion.div>
       ) : (
@@ -66,10 +81,13 @@ export function SearchResultsPanel({
           transition={springs.snappy}
           className="flex flex-col items-center justify-center min-h-[240px] py-8 text-center"
         >
-          <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[#211E1D]/10 bg-[#FCF9F2] mb-4">
-            <DaisyMark size={24} />
+          <div
+            className="flex h-12 w-12 items-center justify-center rounded-full border mb-4"
+            style={{ borderColor: theme.border, backgroundColor: theme.canvasBg }}
+          >
+            <ClientBrandMark themeKey={theme.key} size={24} />
           </div>
-          <p className="text-sm text-[#6E675F]">
+          <p className="text-sm" style={{ color: theme.inkMuted }}>
             As fotos encontradas aparecerão aqui.
           </p>
         </motion.div>

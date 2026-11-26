@@ -2,7 +2,9 @@ import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Camera, ImagePlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { DaisyMark } from "@/components/theme/theme-motifs";
+import { ClientBrandMark } from "@/themes/brand-marks";
+import { CLIENT_THEMES } from "@/themes/registry";
+import { ClientThemeConfig } from "@/themes/types";
 import { scaleInPop, springs } from "@/lib/animations";
 import { SelfiePreviewCard } from "./selfie-preview-card";
 
@@ -12,6 +14,7 @@ interface SelfieUploaderProps {
   isSearching?: boolean;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   cameraInputRef: React.RefObject<HTMLInputElement | null>;
+  theme?: ClientThemeConfig;
 }
 
 export function SelfieUploader({
@@ -20,6 +23,7 @@ export function SelfieUploader({
   isSearching,
   fileInputRef,
   cameraInputRef,
+  theme = CLIENT_THEMES.siqui,
 }: SelfieUploaderProps) {
   const prefersReducedMotion = useReducedMotion();
   const [dragOver, setDragOver] = useState(false);
@@ -102,17 +106,20 @@ export function SelfieUploader({
             onDragLeave={() => setDragOver(false)}
             onDrop={handleDrop}
             transition={springs.snappy}
-            className={`relative flex flex-col items-center justify-center p-6 rounded-2xl border border-dashed transition-colors text-center ${
-              dragOver
-                ? "border-[#E6511A] bg-[#FDECE5]/40"
-                : "border-[#211E1D]/20 bg-white/80 hover:border-[#211E1D]/35"
-            }`}
+            className="relative flex flex-col items-center justify-center p-6 rounded-2xl border border-dashed transition-colors text-center"
+            style={{
+              borderColor: dragOver ? theme.primary : theme.border,
+              backgroundColor: dragOver ? theme.accentSoft : theme.surfaceBg,
+            }}
           >
-            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#FCF9F2] border border-[#211E1D]/12 mb-3">
-              <DaisyMark size={24} />
+            <div
+              className="flex h-11 w-11 items-center justify-center rounded-full border mb-3"
+              style={{ borderColor: theme.border, backgroundColor: theme.canvasBg }}
+            >
+              <ClientBrandMark themeKey={theme.key} size={24} />
             </div>
 
-            <p className="text-sm font-medium text-[#211E1D]">
+            <p className="text-sm font-medium" style={{ color: theme.ink }}>
               Solte sua foto aqui
             </p>
 
@@ -124,7 +131,7 @@ export function SelfieUploader({
                 onClick={() => cameraInputRef.current?.click()}
                 className="w-full sm:w-auto min-h-[40px]"
               >
-                <Camera className="h-3.5 w-3.5 text-[#E6511A]" />
+                <Camera className="h-3.5 w-3.5" style={{ color: theme.primary }} />
                 <span>Câmera</span>
               </Button>
               <Button
@@ -134,7 +141,7 @@ export function SelfieUploader({
                 onClick={() => fileInputRef.current?.click()}
                 className="w-full sm:w-auto min-h-[40px]"
               >
-                <ImagePlus className="h-3.5 w-3.5 text-[#6D238E]" />
+                <ImagePlus className="h-3.5 w-3.5" style={{ color: theme.secondary }} />
                 <span>Galeria</span>
               </Button>
             </div>

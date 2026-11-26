@@ -1,13 +1,10 @@
-# Home Route Components
+# app/components
 
 ## Purpose
-Route-owned Portuguese (`pt-BR`) UI components powering the public photo discovery workspace.
+Reusable face-search studio components shared across client hubs.
 
-## Components
-- `hero-banner.tsx`: Full-width hero stage pairing interactive confetti particles with direct selfie upload/camera actions.
-- `folder-picker.tsx`: Horizontal scrollable pill bar allowing quick event album selection.
-- `selfie-uploader.tsx`: Minimal dropzone with mobile camera (`capture="user"`) and gallery upload buttons.
-- `selfie-preview-card.tsx`: Uploaded portrait preview featuring a smooth warm scan sweep during search.
-- `search-results-panel.tsx`: Transitions smoothly across idle, loading skeleton, and match results states.
-- `search-results-grid.tsx`: Responsive photo match grid rendering cached `thumb` images with progressive loading and full-resolution download links.
-- `image-detail-modal.tsx`: `AnimatePresence` modal lightbox displaying instant thumbnail placeholder transitions into sharp `preview` resolution with original download triggers.
+## Files
+- `selfie-uploader.tsx` & `selfie-preview-card.tsx`: Camera/gallery/drag-and-drop selfie selector styled with the active `ClientThemeConfig`.
+- `search-results-panel.tsx` & `search-results-grid.tsx`: Loading, empty, and matched-photo grid using tenant-scoped `imageUrlBuilder` (`/api/v1/public/events/{event_id}/images/{file_id}`).
+- `image-detail-modal.tsx`: Fullscreen preview and download modal with progressive `thumb` -> `preview` loading.
+- `folder-picker.tsx` & `hero-banner.tsx`: Legacy components kept for reference.

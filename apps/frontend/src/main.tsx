@@ -1,24 +1,35 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Toaster } from "sonner";
 import "./app/globals.css";
-import HomePage from "./app/page";
-import ParticipantEventPage from "./app/event/page";
-import AdminPage from "./app/admin/page";
+import { isHubHostname } from "./lib/host";
+import HubPage from "./app/hub/page";
+import ClientHubPage from "./app/client/page";
+import ClientPanelPage from "./app/client/panel/page";
 import AuthCallbackPage from "./app/auth/callback/page";
+
+const onHubHost = isHubHostname();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/manage" element={<ParticipantEventPage panel />} />
-        <Route path="/events/:eventId" element={<ParticipantEventPage />} />
-        <Route path="/events/:eventId/manage" element={<ParticipantEventPage manage />} />
-        <Route path="/admin" element={<AdminPage />} />
-        <Route path="/auth/callback" element={<AuthCallbackPage />} />
-      </Routes>
+      {onHubHost ? (
+        <Routes>
+          <Route path="/" element={<HubPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      ) : (
+        <Routes>
+          <Route path="/" element={<ClientHubPage />} />
+          <Route path="/eventos/:eventSlug" element={<ClientHubPage />} />
+          <Route path="/painel" element={<ClientPanelPage />} />
+          <Route path="/manage" element={<ClientPanelPage />} />
+          <Route path="/admin" element={<Navigate to="/painel" replace />} />
+          <Route path="/auth/callback" element={<AuthCallbackPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      )}
       <Toaster position="top-center" theme="light" richColors />
     </BrowserRouter>
   </StrictMode>

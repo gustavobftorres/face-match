@@ -2,13 +2,23 @@ import { useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { Download, ExternalLink } from "lucide-react";
 import { FaceSearchMatch } from "@/lib/types";
-import { getDriveImageUrl } from "@/lib/api";
-import { DaisyMark } from "@/components/theme/theme-motifs";
+import { DriveImageVariant, getDriveImageUrl } from "@/lib/api";
+import { ClientBrandMark } from "@/themes/brand-marks";
+import { CLIENT_THEMES } from "@/themes/registry";
+import { ClientThemeConfig } from "@/themes/types";
 import { springs, staggerFastContainer, staggerItem } from "@/lib/animations";
+
+export type ImageUrlBuilder = (
+  fileId: string,
+  variant?: DriveImageVariant,
+  download?: boolean
+) => string;
 
 interface SearchResultsGridProps {
   matches: FaceSearchMatch[];
   onOpenImage: (match: FaceSearchMatch) => void;
+  imageUrlBuilder?: ImageUrlBuilder;
+  theme?: ClientThemeConfig;
 }
 
 function MatchPhotoCard({
@@ -16,16 +26,20 @@ function MatchPhotoCard({
   index,
   prefersReducedMotion,
   onOpenImage,
+  imageUrlBuilder,
+  theme,
 }: {
   match: FaceSearchMatch;
   index: number;
   prefersReducedMotion: boolean | null;
   onOpenImage: (match: FaceSearchMatch) => void;
+  imageUrlBuilder: ImageUrlBuilder;
+  theme: ClientThemeConfig;
 }) {
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
-  const thumbUrl = getDriveImageUrl(match.file_id, "thumb");
-  const downloadUrl = match.download_url || getDriveImageUrl(match.file_id, "full", true);
+  const thumbUrl = imageUrlBuilder(match.file_id, "thumb", false);
+  const downloadUrl = imageUrlBuilder(match.file_id, "full", true);
 
   return (
     <motion.div
@@ -33,14 +47,16 @@ function MatchPhotoCard({
       whileHover={prefersReducedMotion ? undefined : { y: -3 }}
       whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
       transition={springs.snappy}
-      className="group flex flex-col rounded-2xl border border-[#211E1D]/10 bg-[#FCF9F2] overflow-hidden hover:border-[#211E1D]/25 transition-colors"
+      className="group flex flex-col rounded-2xl border overflow-hidden transition-colors"
+      style={{ borderColor: theme.border, backgroundColor: theme.canvasBg }}
     >
       <div
-        className="relative aspect-4/3 w-full bg-[#F4EFE3] overflow-hidden cursor-pointer"
+        className="relative aspect-4/3 w-full overflow-hidden cursor-pointer"
+        style={{ backgroundColor: theme.surfaceMutedBg }}
         onClick={() => onOpenImage(match)}
       >
         {!loaded && !failed && (
-          <div className="absolute inset-0 bg-[#F4EFE3] animate-pulse" />
+          <div className="absolute inset-0 animate-pulse" style={{ backgroundColor: theme.surfaceMutedBg }} />
         )}
         {!failed && (
           <img
@@ -58,9 +74,13 @@ function MatchPhotoCard({
         )}
       </div>
 
-      <div className="flex items-center justify-between px-2.5 py-2 gap-1.5 bg-white">
+      <div
+        className="flex items-center justify-between px-2.5 py-2 gap-1.5"
+        style={{ backgroundColor: theme.surfaceBg }}
+      >
         <span
-          className="text-xs font-medium text-[#211E1D] truncate"
+          className={`text-xs font-medium truncate ${theme.isMonoMeta ? "font-mono" : ""}`}
+          style={{ color: theme.ink }}
           title={match.file_name}
         >
           {match.file_name}
@@ -71,7 +91,8 @@ function MatchPhotoCard({
             type="button"
             onClick={() => onOpenImage(match)}
             aria-label="Visualizar foto"
-            className="inline-flex items-center justify-center h-8 w-8 sm:h-7 sm:w-7 rounded-full text-[#6E675F] hover:text-[#211E1D] hover:bg-[#F4EFE3] transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center h-8 w-8 sm:h-7 sm:w-7 rounded-full transition-colors cursor-pointer hover:opacity-80"
+            style={{ color: theme.inkMuted }}
           >
             <ExternalLink className="h-3.5 w-3.5" />
           </button>
@@ -79,7 +100,8 @@ function MatchPhotoCard({
             href={downloadUrl}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center justify-center h-8 w-8 sm:h-7 sm:w-7 rounded-full text-[#6E675F] hover:text-[#E6511A] hover:bg-[#FDECE5] transition-colors"
+            className="inline-flex items-center justify-center h-8 w-8 sm:h-7 sm:w-7 rounded-full transition-colors hover:opacity-80"
+            style={{ color: theme.primary }}
             aria-label="Baixar foto"
           >
             <Download className="h-3.5 w-3.5" />
@@ -93,6 +115,8 @@ function MatchPhotoCard({
 export function SearchResultsGrid({
   matches,
   onOpenImage,
+  imageUrlBuilder = getDriveImageUrl,
+  theme = CLIENT_THEMES.siqui,
 }: SearchResultsGridProps) {
   const prefersReducedMotion = useReducedMotion();
 
@@ -102,16 +126,20 @@ export function SearchResultsGrid({
         initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.97 }}
         animate={{ opacity: 1, scale: 1 }}
         transition={springs.snappy}
-        className="rounded-2xl border border-[#211E1D]/10 bg-[#FCF9F2] p-8 sm:p-12 text-center"
+        className="rounded-2xl border p-8 sm:p-12 text-center"
+        style={{ borderColor: theme.border, backgroundColor: theme.canvasBg }}
       >
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-white border border-[#211E1D]/10 mb-3.5">
-          <DaisyMark size={24} />
+        <div
+          className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border mb-3.5"
+          style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg }}
+        >
+          <ClientBrandMark themeKey={theme.key} size={24} />
         </div>
-        <h4 className="text-base font-medium text-[#211E1D]">
+        <h4 className="text-base font-medium" style={{ color: theme.ink }}>
           Nenhuma foto encontrada
         </h4>
-        <p className="mt-1.5 text-xs sm:text-sm text-[#6E675F] max-w-sm mx-auto">
-          Tente outra foto com boa iluminação.
+        <p className="mt-1.5 text-xs sm:text-sm max-w-sm mx-auto" style={{ color: theme.inkMuted }}>
+          Tente outra foto com boa iluminação e rosto bem visível.
         </p>
       </motion.div>
     );
@@ -119,8 +147,11 @@ export function SearchResultsGrid({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#211E1D]/8">
-        <h3 className="text-sm sm:text-base font-medium text-[#211E1D]">
+      <div
+        className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b"
+        style={{ borderColor: theme.border }}
+      >
+        <h3 className="text-sm sm:text-base font-medium" style={{ color: theme.ink }}>
           {matches.length} {matches.length === 1 ? "foto encontrada" : "fotos encontradas"}
         </h3>
       </div>
@@ -138,6 +169,8 @@ export function SearchResultsGrid({
             index={index}
             prefersReducedMotion={prefersReducedMotion}
             onOpenImage={onOpenImage}
+            imageUrlBuilder={imageUrlBuilder}
+            theme={theme}
           />
         ))}
       </motion.div>

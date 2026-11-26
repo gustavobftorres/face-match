@@ -1,12 +1,11 @@
-# App Routes & Styles
+# app
 
 ## Purpose
-Contains the application routes, route-owned feature components, and global vibrant light-mode stylesheet.
+Route-level pages and domain modules rendered by the host-aware React Router entry point (`src/main.tsx`).
 
-## Files & Subdirectories
-- `page.tsx`: Public zero-login face discovery route (`/`) with `HeroBanner`, `FolderPicker`, `SelfieUploader`, and `SearchResultsGrid`.
-- `globals.css`: Tailwind v4 theme variables, light ambient radial gradient washes, and font definitions.
-- `components/`: Route-owned components for the `/` public search route.
-- `admin/`: Administrator Drive indexing route (`/admin`) and its route-owned components.
-- `auth/callback/`: OAuth callback route (`/auth/callback`) handing Drive code exchanges and redirecting to `/admin`.
-- `event/`: tenant participant/organizer routes (`/events/:id`, `/events/:id/manage`) and the organizer panel (`/manage`: events, publishing, palette, logo; backend enforces access).
+## Internal Architecture
+- `hub/`: Root-domain Face Match Business Hub (`/` on `HUB_HOSTS`) navigating active clients and published events.
+- `client/`: Subdomain-scoped public Client Event Hub (`/` and `/eventos/:eventSlug`) with zero-login selfie search and dedicated client themes (`siqui`, `anyclub`, `apogee`), plus `client/panel/` (`/painel`, `/manage`) for authenticated client event and Google Drive management.
+- `components/`: Reusable face-search studio primitives (`SelfieUploader`, `SearchResultsPanel`, `SearchResultsGrid`, `ImageDetailModal`, `SelfiePreviewCard`) parameterized by `ClientThemeConfig` and `imageUrlBuilder`.
+- `auth/callback/`: OAuth redirect handler for optional private Google Drive indexing.
+- `globals.css`: Tailwind v4 theme variables and Siqui design tokens.

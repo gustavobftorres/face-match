@@ -20,7 +20,7 @@ test('session and event calls stay same-origin and preserve status', async () =>
   assert.equal(calls[0][1].credentials, 'same-origin');
   assert.deepEqual(JSON.parse(calls[1][1].body), { id_token: 'credential' });
   assert.equal(calls[2][0], '/api/v1/events/id%2Fother');
-  globalThis.fetch = async () => ({ ok: false, status: 404 });
+  globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
   await assert.rejects(api.getTenant(), error => error instanceof api.ApiError && error.status === 404);
 });
 
@@ -105,6 +105,35 @@ test('admin mutations refuse to run without the CSRF cookie and surface 403 stat
 });
 
 test('admin access denial keeps the HTTP status for the not-authorized state', async () => {
-  globalThis.fetch = async () => ({ ok: false, status: 403 });
+  globalThis.fetch = async () => ({ ok: false, status: 403, json: async () => ({}) });
   await assert.rejects(api.getAdminAccess(), error => error instanceof api.ApiError && error.status === 403);
+});
+
+test('hub, public event search, password login, and dev fm_csrf cookie work cleanly', async () => {
+  globalThis.document = { cookie: 'fm_csrf=local-csrf-token' };
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push([url, options]);
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+  await api.getHubClients();
+  await api.listPublicEvents();
+  await api.searchPublicEventFaces('ev-1', 'data:image/jpeg;base64,AAAA');
+  await api.loginWithPassword('owner@siqui.com', 'secret123');
+  await api.indexAdminEventDrive('ev-1', 'https://drive.google.com/drive/folders/abc123');
+  await api.deleteAdminEvent('ev-1');
+  assert.equal(calls[0][0], '/api/v1/hub/clients');
+  assert.equal(calls[1][0], '/api/v1/public/events');
+  assert.equal(calls[2][0], '/api/v1/public/events/ev-1/search');
+  assert.deepEqual(JSON.parse(calls[2][1].body), { target_face: 'AAAA', tolerance: 0.6 });
+  assert.equal(calls[3][0], '/api/v1/session/password');
+  assert.deepEqual(JSON.parse(calls[3][1].body), { email: 'owner@siqui.com', password: 'secret123' });
+  assert.equal(calls[4][0], '/api/v1/admin/events/ev-1/drive');
+  assert.equal(calls[4][1].headers['X-CSRF-Token'], 'local-csrf-token');
+  assert.equal(calls[5][0], '/api/v1/admin/events/ev-1');
+  assert.equal(calls[5][1].method, 'DELETE');
+  assert.equal(
+    api.getPublicEventImageUrl('ev-1', 'file-9', 'preview', true),
+    '/api/v1/public/events/ev-1/images/file-9?size=preview&download=true'
+  );
 });

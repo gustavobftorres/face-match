@@ -71,76 +71,10 @@ async def get_folder(folder_id: str):
 
 @router.post("/folders/index")
 async def index_folder(request: FolderIndexRequest):
-    try:
-        folder_id = extract_folder_id(request.drive_link)
-        access_token = (request.access_token or "").strip() or None
-
-        if access_token:
-            service = get_drive_service(access_token)
-            try:
-                folder_meta = service.files().get(fileId=folder_id, fields="name").execute()
-                folder_name = folder_meta.get("name", f"Drive Album {folder_id[:8]}")
-            except Exception:
-                folder_name = f"Drive Album {folder_id[:8]}"
-            files = list_drive_files(request.drive_link, access_token)
-        else:
-            folder_name, files = list_public_drive_folder(request.drive_link)
-
-        if not files:
-            raise HTTPException(status_code=404, detail="No images found in the specified Google Drive folder")
-
-        embedding_store.create_or_update_folder(
-            folder_id=folder_id,
-            name=folder_name,
-            drive_folder_id=folder_id,
-            access_token=access_token,
-            status="indexing",
-            photo_count=len(files),
-            faces_count=0,
-        )
-        embedding_store.reset_folder_faces(folder_id)
-
-        redis_client = redis.from_url(settings.REDIS_URL, decode_responses=True)
-        try:
-            counter_key = f"folder_remaining:{folder_id}"
-            processed_key = f"folder_processed:{folder_id}"
-            await redis_client.delete(processed_key)
-            await redis_client.set(counter_key, len(files), ex=FOLDER_INDEX_TTL)
-        finally:
-            await redis_client.aclose()
-
-        for file in files:
-            index_drive_file.delay(
-                folder_id=folder_id,
-                file_id=file["id"],
-                file_name=file.get("name", ""),
-                access_token=access_token,
-                download_url=file.get("webContentLink"),
-                thumbnail_url=file.get("thumbnailLink"),
-            )
-
-        return {
-            "folder_id": folder_id,
-            "folder_name": folder_name,
-            "message": f"Queued indexing of {len(files)} photos from '{folder_name}'. Faces will be indexed in background.",
-            "total_files": len(files),
-        }
-
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except FileNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    except PermissionError as e:
-        raise HTTPException(status_code=401, detail=str(e))
-    except RefreshError:
-        raise HTTPException(status_code=401, detail="Google authentication expired")
-    except DriveHttpError as e:
-        raise HTTPException(status_code=e.status_code, detail=f"Google Drive error: {e.reason}")
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error in index_folder: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+    raise HTTPException(
+        status_code=403,
+        detail="Client authentication required. Index Google Drive folders from the client control panel (/api/v1/admin/events/{event_id}/drive).",
+    )
 
 @router.post("/folders/{folder_id}/search", response_model=PublicSearchResponse)
 async def search_folder_faces(

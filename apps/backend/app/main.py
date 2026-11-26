@@ -5,6 +5,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.api.endpoints import router as api_router
 from app.api.auth import router as auth_router
+from app.api.hub import router as hub_router
+from app.api.public_events import router as public_events_router
 from app.api.tenant_context import router as tenant_context_router
 from app.api.app_session import router as app_session_router
 from app.api.event_gallery import router as event_gallery_router
@@ -44,13 +46,10 @@ app.add_middleware(
 
 app.include_router(api_router, prefix=settings.API_V1_STR)
 app.include_router(auth_router, prefix=f"{settings.API_V1_STR}/auth")
-
+app.include_router(hub_router, prefix=settings.API_V1_STR)
+app.include_router(public_events_router, prefix=settings.API_V1_STR)
 app.include_router(tenant_context_router, prefix=settings.API_V1_STR)
-
 app.include_router(app_session_router, prefix=settings.API_V1_STR)
-
 app.include_router(event_gallery_router, prefix=settings.API_V1_STR)
-
 app.include_router(tenant_admin_router, prefix=settings.API_V1_STR)
-
 app.include_router(tenant_logo_router, prefix=settings.API_V1_STR)

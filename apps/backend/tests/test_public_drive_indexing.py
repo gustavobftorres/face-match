@@ -121,13 +121,52 @@ def test_parse_public_embedded_folder_rejects_private_page():
         drive_service.parse_public_embedded_folder("<html><title>Sign in - Google Accounts</title></html>")
 
 
-def test_index_folder_endpoint_supports_public_drive_without_token(isolated_store, monkeypatch):
+def test_index_folder_endpoint_supports_public_drive_without_token(monkeypatch):
+    from contextlib import contextmanager
+    from datetime import datetime, timezone
+    from uuid import uuid4
+    from app.api import tenant_admin
+    from app.api.app_session import authenticated, digest
+
     fake_redis = FakeFolderRedis()
     queued_calls = []
+    tid = uuid4()
+    uid = uuid4()
+    eid = uuid4()
+    now = datetime.now(timezone.utc)
+    csrf_value = "test-csrf-token"
 
-    monkeypatch.setattr(endpoints.redis, "from_url", lambda *args, **kwargs: fake_redis)
+    class FakeConn:
+        def execute(self, query, params=None):
+            result = MagicMock()
+            if "SELECT 1 FROM events" in query:
+                result.fetchone.return_value = (1,)
+            elif "UPDATE events" in query:
+                result.fetchone.return_value = (
+                    eid,
+                    "16.10.2026 - siqui",
+                    "16-10-2026-siqui",
+                    "published",
+                    None,
+                    "1Mrnep4qIADsLTHyGvfldMZ-e0O5bakFM",
+                    2,
+                    0,
+                    "indexing",
+                    None,
+                    now,
+                    now,
+                )
+            return result
+
+    @contextmanager
+    def fake_admin_session(_auth):
+        yield FakeConn(), tid, "owner"
+
+    monkeypatch.setattr(tenant_admin.redis, "from_url", lambda *args, **kwargs: fake_redis)
+    monkeypatch.setattr(tenant_admin, "admin_session", fake_admin_session)
+    monkeypatch.setattr(tenant_admin.event_face_store, "reset_event_faces", lambda *args: None)
     monkeypatch.setattr(
-        endpoints.index_drive_file,
+        tenant_admin.index_event_drive_file,
         "delay",
         lambda **kwargs: queued_calls.append(kwargs),
     )
@@ -147,27 +186,41 @@ def test_index_folder_endpoint_supports_public_drive_without_token(isolated_stor
         },
     ]
 
-    with patch.object(endpoints, "list_public_drive_folder", return_value=("16.10.2026 - siqui", sample_files)):
+    app.dependency_overrides[authenticated] = lambda: (tid, uid, digest(csrf_value), "tok")
+    try:
         client = TestClient(app)
-        response = client.post(
+        legacy_response = client.post(
             "/api/v1/folders/index",
             json={
                 "drive_link": "https://drive.google.com/drive/folders/1Mrnep4qIADsLTHyGvfldMZ-e0O5bakFM?fbclid=XYZ"
             },
         )
+        assert legacy_response.status_code == 403
+
+        with patch.object(tenant_admin, "list_public_drive_folder", return_value=("16.10.2026 - siqui", sample_files)):
+            response = client.post(
+                f"/api/v1/admin/events/{eid}/drive",
+                headers={
+                    "Host": "siqui.localhost:3000",
+                    "Origin": "https://siqui.localhost:3000",
+                    "X-CSRF-Token": csrf_value,
+                },
+                json={
+                    "drive_link": "https://drive.google.com/drive/folders/1Mrnep4qIADsLTHyGvfldMZ-e0O5bakFM?fbclid=XYZ"
+                },
+            )
+    finally:
+        app.dependency_overrides.clear()
 
     assert response.status_code == 200
     body = response.json()
-    assert body["folder_id"] == "1Mrnep4qIADsLTHyGvfldMZ-e0O5bakFM"
     assert body["total_files"] == 2
-
-    stored = isolated_store.get_folder("1Mrnep4qIADsLTHyGvfldMZ-e0O5bakFM")
-    assert stored is not None
-    assert stored["name"] == "16.10.2026 - siqui"
-    assert stored["access_token"] is None
-    assert stored["status"] == "indexing"
+    assert body["event"]["drive_folder_id"] == "1Mrnep4qIADsLTHyGvfldMZ-e0O5bakFM"
+    assert body["event"]["index_status"] == "indexing"
     assert len(queued_calls) == 2
     assert queued_calls[0]["access_token"] is None
+    assert queued_calls[0]["tenant_id"] == str(tid)
+    assert queued_calls[0]["event_id"] == str(eid)
 
 
 def test_index_drive_file_downloads_public_file_and_deduplicates_counter(isolated_store, monkeypatch):

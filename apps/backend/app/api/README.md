@@ -1,36 +1,28 @@
 # API Module
 
 ## Responsibilities
-This module handles HTTP requests and WebSocket connections.
+This module exposes HTTP and WebSocket endpoints for the Face Match Business Hub, tenant-scoped public event face search, hybrid client sessions, and authenticated client administration.
 
 ## Files
+- `hub.py`:
+  - `GET /api/v1/hub/clients` (root `HUB_HOSTS` only): Lists active clients with dynamic subdomain links, visual theme metadata, and published event summaries.
+- `tenant_context.py`:
+  - `GET /api/v1/tenant/context` (tenant subdomain `Host` only): Resolves active client name, slug, `theme_key`, `tagline`, `instagram_url`, `hub_url`, and branding.
+- `public_events.py` (zero login required; tenant resolved from `Host`; strictly `status = 'published'`):
+  - `GET /api/v1/public/events`: Lists published events for the client.
+  - `GET /api/v1/public/events/{slug_or_id}`: Returns one published event by slug or UUID.
+  - `POST /api/v1/public/events/{event_id}/search`: Runs `pgvector` facial search against `event_faces` under tenant RLS and pre-warms thumbnails.
+  - `GET /api/v1/public/events/{event_id}/images/{file_id}`: Verifies file ownership in the published event and serves cached `thumb`/`preview` JPEGs or streams full Drive images.
+- `app_session.py`:
+  - `POST /api/v1/session/challenge` & `POST /api/v1/session/google`: Host-bound Google Identity Sign-In with nonce verification and invitation claim.
+  - `POST /api/v1/session/password`: Host-bound Email & Password (`scrypt`) sign-in for authorized `owner`/`admin` members.
+  - `GET /api/v1/session` & `DELETE /api/v1/session`: Session inspection and CSRF-protected logout.
+- `tenant_admin.py` (authenticated `owner`/`admin` session + `Origin` + `X-CSRF-Token`):
+  - `GET /api/v1/admin/access`, `GET/POST /api/v1/admin/events`, `GET/PATCH/DELETE /api/v1/admin/events/{id}`, `POST /api/v1/admin/events/{id}/publish|unpublish|close`.
+  - `POST /api/v1/admin/events/{id}/drive`: Lists a public or OAuth Google Drive folder, resets `event_faces`, and queues background `events.index_drive_file` Celery tasks.
+  - `GET/PUT /api/v1/admin/branding`, `PUT/DELETE /api/v1/admin/branding/logo`.
+  - `GET /api/v1/tenant/logo/{token}.png`: Public immutable logo endpoint scoped by `Host`.
 - `auth.py`:
-    - `GET /auth/google/url`: Returns a Google OAuth authorization URL.
-    - `POST /auth/google/callback`: Exchanges an authorization code for an access token and user email.
+  - `GET /api/v1/auth/google/url` & `POST /api/v1/auth/google/callback`: Optional Google Drive OAuth helper for indexing private Drive folders from the client control panel.
 - `endpoints.py`:
-    - `GET /folders`: Lists indexed Google Drive albums and statuses.
-    - `GET /folders/{folder_id}`: Returns metadata and status for a single indexed album.
-    - `POST /folders/index`: Queues background face-embedding indexing for a private (OAuth) or public Google Drive folder.
-    - `POST /folders/{folder_id}/search`: Searches precomputed embeddings in `EmbeddingStore` using threadpool face encoding and triggers background thumbnail pre-warming.
-    - `GET /drive/image/{file_id}`: Serves cached `thumb`/`preview` JPEGs or streams full Drive images (`?size=thumb|preview|full&download=true|false`) with immutable cache headers.
-    - `POST /scan`: Accepts a drive link, base64 target face, and OAuth `access_token`. Initiates the scanning process.
-    - `WS /ws/updates/{scan_id}`: WebSocket endpoint that pushes real-time progress updates.
-
-## Endpoints
-- **GET /api/v1/auth/google/url** → `{ "url": "..." }`
-- **POST /api/v1/auth/google/callback** → `{ "access_token": "...", "email": "..." }`
-- **GET /api/v1/folders** → `[{ "id": "...", "name": "...", ... }]`
-- **GET /api/v1/folders/{folder_id}** → `{ "id": "...", "status": "...", ... }`
-- **POST /api/v1/folders/index** → `{ "folder_id": "...", "total_files": N }`
-- **POST /api/v1/folders/{folder_id}/search** → `{ "folder_id": "...", "matches": [...] }`
-- **GET /api/v1/drive/image/{file_id}** → image byte stream
-- **POST /api/v1/scan** → `{ "message": "Scan started", "total_files": N }`
-- **WebSocket /api/v1/ws/updates/{scan_id}** → real-time events
-
-## Organizer administration (`tenant_admin.py`)
-
-Tenant admin routes under `/api/v1/admin` require a session cookie of an owner/admin of the host's tenant; mutations also require Origin and `X-CSRF-Token`. They are separate from the legacy `/admin` frontend page and the Drive endpoints above.
-- `GET /admin/access` -> `{role}`; `GET/POST /admin/events`, `GET/PATCH /admin/events/{id}`, `POST /admin/events/{id}/publish|unpublish|close`.
-- `GET/PUT /admin/branding` (`{palette}` from predefined palettes), `PUT/DELETE /admin/branding/logo` (multipart `logo`; PNG/JPEG/WebP up to 1 MiB, decoded and re-encoded to a bounded PNG).
-- `GET /tenant/logo/{token}.png` (public, tenant by hostname only): `image/png`, `nosniff`; the token is opaque tenant+version, only the current one is served (immutable, ETag/304), else 404 `no-store`. `GET /tenant/context` also returns `branding.palette`.
-- There is no HTTP route to create tenants; use `python -m app.db.provision_tenant` (see `app/db/README.md`).
+  - Legacy Drive read/scan routes. `POST /api/v1/folders/index` returns `403` to enforce the rule that events and Drive indexing require authenticated client access.

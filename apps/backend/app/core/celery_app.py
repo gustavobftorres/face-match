@@ -8,6 +8,7 @@ logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
 
+
 def ensure_ssl_cert_reqs(url: str) -> str:
     if not url:
         return url
@@ -16,6 +17,7 @@ def ensure_ssl_cert_reqs(url: str) -> str:
         separator = "&" if "?" in url else "?"
         url += f"{separator}ssl_cert_reqs=CERT_NONE"
     return url
+
 
 redis_url = ensure_ssl_cert_reqs(settings.REDIS_URL)
 
@@ -32,7 +34,7 @@ celery_app = Celery(
     backend=redis_url,
     broker_use_ssl={"ssl_cert_reqs": "CERT_NONE"} if redis_url.startswith("rediss://") else None,
     redis_backend_use_ssl={"ssl_cert_reqs": "CERT_NONE"} if redis_url.startswith("rediss://") else None,
-    include=["app.workers.tasks", "app.workers.gallery_tasks"],
+    include=["app.workers.tasks", "app.workers.gallery_tasks", "app.workers.event_drive_tasks"],
 )
 celery_app.conf.update(
     task_serializer="json",

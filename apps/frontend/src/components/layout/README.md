@@ -1,9 +1,10 @@
 # Layout Shells
 
 ## Purpose
-Minimal Portuguese application framing providing a clean sticky header, floating mobile navigation pill dock, and wave horizon footer.
+Minimal Portuguese application framing providing clean sticky headers, cross-subdomain transition choreography, and footer horizons.
 
 ## Components
-- `header.tsx`: Single-row navigation bar with `Face Match` wordmark, animated active dot (`layoutId="desktop-nav-dot"`), and pill route action.
-- `mobile-nav.tsx`: Floating centered pill dock (`md:hidden`) switching cleanly between `/` and `/admin`.
-- `app-shell.tsx`: Full-width outer viewport wrapper terminated by `<WaveHorizon />`.
+- `domain-transition.tsx`: Provides `DomainTransitionOverlay`, `navigateWithTransition`, and `prefetchOrigin` for zero-flash, canvas-tinted transitions between the Business Hub and Client Subdomains.
+- `header.tsx`: Legacy single-row navigation bar.
+- `mobile-nav.tsx`: Legacy floating centered mobile dock.
+- `app-shell.tsx`: Legacy full-width outer viewport wrapper terminated by `<WaveHorizon />`.

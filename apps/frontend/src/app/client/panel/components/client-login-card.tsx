@@ -1,7 +1,7 @@
 import { FormEvent, useRef, useState } from "react";
 import { Lock, LogIn } from "lucide-react";
 import { ApiError, createChallenge, loginWithGoogle, loginWithPassword } from "@/lib/tenant-api";
-import { ClientBrandMark } from "@/themes/brand-marks";
+import { ClientLogo } from "@/themes/brand-marks";
 import { ClientThemeConfig } from "@/themes/types";
 
 type GoogleIdentityApi = {
@@ -41,11 +41,19 @@ function loadGoogleIdentity(): Promise<void> {
 
 interface ClientLoginCardProps {
   clientName: string;
+  clientSlug?: string;
+  clientLogoUrl?: string | null;
   theme: ClientThemeConfig;
   onAuthenticated: () => void;
 }
 
-export function ClientLoginCard({ clientName, theme, onAuthenticated }: ClientLoginCardProps) {
+export function ClientLoginCard({
+  clientName,
+  clientSlug,
+  clientLogoUrl,
+  theme,
+  onAuthenticated,
+}: ClientLoginCardProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -122,13 +130,8 @@ export function ClientLoginCard({ clientName, theme, onAuthenticated }: ClientLo
       className={`mx-auto max-w-md border p-6 sm:p-8 shadow-[0_24px_60px_-28px_rgba(15,17,21,0.16)] ${theme.cardRadiusClass}`}
       style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg }}
     >
-      <div className="flex items-center gap-3 mb-5">
-        <div
-          className="flex h-11 w-11 items-center justify-center rounded-2xl border"
-          style={{ borderColor: theme.border, backgroundColor: theme.canvasBg }}
-        >
-          <ClientBrandMark themeKey={theme.key} size={24} />
-        </div>
+      <div className="flex items-center gap-3.5 mb-5">
+        <ClientLogo slug={clientSlug || theme.key} logoUrl={clientLogoUrl} name={clientName} size={44} />
         <div>
           <p className="text-xs font-medium uppercase tracking-wider" style={{ color: theme.inkMuted }}>
             Painel do cliente

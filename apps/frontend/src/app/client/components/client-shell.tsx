@@ -1,9 +1,11 @@
 import React from "react";
 import { Link, useLocation } from "react-router-dom";
-import { ArrowLeft, Instagram, Lock } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
+import { Instagram, Lock } from "lucide-react";
 import { Tenant } from "@/lib/tenant-api";
-import { resolveHubUrl } from "@/lib/host";
-import { ClientBrandMark, ClientFooterBand } from "@/themes/brand-marks";
+import { inferClientSlugFromHost, resolveHubUrl } from "@/lib/host";
+import { ClientFooterBand, ClientLogo, FaceMatchMark } from "@/themes/brand-marks";
+import { navigateWithTransition, prefetchOrigin } from "@/components/layout/domain-transition";
 import { ClientThemeConfig } from "@/themes/types";
 
 interface ClientShellProps {
@@ -13,12 +15,17 @@ interface ClientShellProps {
 }
 
 export function ClientShell({ tenant, theme, children }: ClientShellProps) {
+  const prefersReducedMotion = useReducedMotion();
   const location = useLocation();
   const isPanel = location.pathname.startsWith("/painel") || location.pathname.startsWith("/manage");
   const hubUrl = tenant?.hub_url || resolveHubUrl();
+  const inferredSlug = tenant?.slug || inferClientSlugFromHost() || theme.key;
 
   return (
-    <div
+    <motion.div
+      initial={prefersReducedMotion ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
       className="min-h-[100dvh] flex flex-col"
       style={{ backgroundColor: theme.canvasBg, color: theme.ink }}
     >
@@ -33,35 +40,33 @@ export function ClientShell({ tenant, theme, children }: ClientShellProps) {
           <div className="flex items-center gap-3 min-w-0">
             <a
               href={hubUrl}
-              title="Voltar ao Hub Face Match"
-              className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border transition-opacity hover:opacity-80 shrink-0"
-              style={{ borderColor: theme.border, color: theme.inkMuted, backgroundColor: theme.surfaceBg }}
+              title="Face Match"
+              onMouseEnter={() => prefetchOrigin(hubUrl)}
+              onClick={(event) => navigateWithTransition(event, hubUrl, "#FCF9F2")}
+              className="inline-flex items-center gap-2 shrink-0 hover:opacity-75 transition-opacity"
             >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Hub</span>
+              <FaceMatchMark size={26} />
             </a>
+
+            <span className="h-4 w-px shrink-0" style={{ backgroundColor: theme.border }} />
 
             <Link
               to="/"
               className="inline-flex items-center gap-2.5 min-w-0 hover:opacity-85 transition-opacity"
             >
-              {tenant?.branding.logo_url ? (
-                <img
-                  src={tenant.branding.logo_url}
-                  alt={tenant.name}
-                  className="h-8 w-8 rounded-lg object-contain bg-white border"
-                  style={{ borderColor: theme.border }}
-                />
-              ) : (
-                <ClientBrandMark themeKey={theme.key} size={28} className="shrink-0" />
-              )}
+              <ClientLogo
+                slug={inferredSlug}
+                logoUrl={tenant?.branding.logo_url}
+                name={tenant?.name}
+                size={32}
+              />
               <span
-                className={`text-base font-semibold truncate ${
+                className={`text-base font-medium truncate ${
                   theme.isMonoMeta ? "font-mono uppercase tracking-wider text-sm" : "tracking-[-0.025em]"
                 }`}
                 style={{ color: theme.ink }}
               >
-                {tenant?.name || "Face Match"}
+                {tenant?.name || inferredSlug}
               </span>
             </Link>
           </div>
@@ -98,6 +103,6 @@ export function ClientShell({ tenant, theme, children }: ClientShellProps) {
       <footer className="mt-14 sm:mt-20">
         <ClientFooterBand themeKey={theme.key} footerLine={theme.footerLine} />
       </footer>
-    </div>
+    </motion.div>
   );
 }

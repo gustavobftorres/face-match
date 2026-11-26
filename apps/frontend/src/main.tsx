@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Toaster } from "sonner";
 import "./app/globals.css";
 import { isHubHostname } from "./lib/host";
+import { DomainTransitionOverlay } from "./components/layout/domain-transition";
 import HubPage from "./app/hub/page";
 import ClientHubPage from "./app/client/page";
 import ClientPanelPage from "./app/client/panel/page";
@@ -30,6 +31,7 @@ createRoot(document.getElementById("root")!).render(
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       )}
+      <DomainTransitionOverlay />
       <Toaster position="top-center" theme="light" richColors />
     </BrowserRouter>
   </StrictMode>

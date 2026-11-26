@@ -14,7 +14,8 @@ import {
 } from "@/lib/tenant-api";
 import { resizeImageForUpload } from "@/lib/api";
 import { FaceSearchMatch, SearchResponse } from "@/lib/types";
-import { resolveClientTheme } from "@/themes/registry";
+import { inferClientSlugFromHost } from "@/lib/host";
+import { resolveClientTheme, resolveThemeByKey } from "@/themes/registry";
 import { fadeInUp } from "@/lib/animations";
 import { SelfieUploader } from "@/app/components/selfie-uploader";
 import { SearchResultsPanel } from "@/app/components/search-results-panel";
@@ -42,7 +43,10 @@ export default function ClientHubPage() {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
 
-  const theme = useMemo(() => resolveClientTheme(tenant), [tenant]);
+  const theme = useMemo(
+    () => (tenant ? resolveClientTheme(tenant) : resolveThemeByKey(inferClientSlugFromHost())),
+    [tenant]
+  );
 
   const loadClientSpace = useCallback(async () => {
     setLoading(true);
@@ -184,6 +188,8 @@ export default function ClientHubPage() {
             onSelectEvent={handleSelectEvent}
             isLoading={false}
             theme={theme}
+            clientLogoUrl={tenant?.branding.logo_url}
+            clientName={tenant?.name}
           />
         ) : (
           <motion.div

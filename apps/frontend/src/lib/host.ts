@@ -14,6 +14,15 @@ export function isHubHostname(hostname?: string): boolean {
   return parseHubHosts().has(current);
 }
 
+export function inferClientSlugFromHost(hostname?: string): string | null {
+  const current = (hostname ?? (typeof window !== "undefined" ? window.location.hostname : "localhost")).toLowerCase();
+  if (parseHubHosts().has(current)) {
+    return null;
+  }
+  const labels = current.split(".");
+  return labels.length >= 2 ? labels[0] : null;
+}
+
 export function resolveHubUrl(locationObj?: Location): string {
   const loc = locationObj ?? (typeof window !== "undefined" ? window.location : undefined);
   if (!loc) return "/";
@@ -31,4 +40,13 @@ export function resolveHubUrl(locationObj?: Location): string {
     return `${loc.protocol}//${configuredBase}${port}`;
   }
   return `${loc.protocol}//${host}${port}`;
+}
+
+export function getClientStaticLogoPath(slug?: string | null): string | null {
+  if (!slug) return null;
+  const normalized = slug.toLowerCase();
+  if (normalized === "siqui" || normalized === "anyclub" || normalized === "apogee") {
+    return `/clients/${normalized}.png`;
+  }
+  return null;
 }

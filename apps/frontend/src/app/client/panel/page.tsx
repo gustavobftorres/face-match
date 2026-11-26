@@ -14,7 +14,8 @@ import {
   SessionInfo,
   Tenant,
 } from "@/lib/tenant-api";
-import { resolveClientTheme } from "@/themes/registry";
+import { inferClientSlugFromHost } from "@/lib/host";
+import { resolveClientTheme, resolveThemeByKey } from "@/themes/registry";
 import { ClientShell } from "@/app/client/components/client-shell";
 import { ClientLoginCard } from "./components/client-login-card";
 import { EventDriveManager } from "./components/event-drive-manager";
@@ -30,7 +31,10 @@ export default function ClientPanelPage() {
   const [branding, setBranding] = useState<AdminBranding | null>(null);
   const [activeTab, setActiveTab] = useState<"events" | "branding">("events");
 
-  const theme = useMemo(() => resolveClientTheme(tenant), [tenant]);
+  const theme = useMemo(
+    () => (tenant ? resolveClientTheme(tenant) : resolveThemeByKey(inferClientSlugFromHost())),
+    [tenant]
+  );
 
   const loadPanel = useCallback(async () => {
     setPhase("loading");
@@ -146,6 +150,8 @@ export default function ClientPanelPage() {
         {phase === "login" && (
           <ClientLoginCard
             clientName={tenant?.name || "Cliente"}
+            clientSlug={tenant?.slug || inferClientSlugFromHost() || undefined}
+            clientLogoUrl={tenant?.branding.logo_url}
             theme={theme}
             onAuthenticated={() => void loadPanel()}
           />

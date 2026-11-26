@@ -1,6 +1,8 @@
-import { ArrowUpRight, Camera } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { HubClient, HubEventSummary } from "@/lib/tenant-api";
-import { ClientBrandMark } from "@/themes/brand-marks";
+import { resolveThemeByKey } from "@/themes/registry";
+import { ClientLogo } from "@/themes/brand-marks";
+import { navigateWithTransition, prefetchOrigin } from "@/components/layout/domain-transition";
 
 interface EventRow {
   client: HubClient;
@@ -13,52 +15,42 @@ export function RecentEventsStrip({ clients }: { clients: HubClient[] }) {
   );
 
   if (rows.length === 0) {
-    return (
-      <div className="rounded-2xl border border-[#0F1115]/10 bg-white p-8 text-center">
-        <p className="text-sm font-medium text-[#0F1115]">Nenhum evento publicado ainda.</p>
-        <p className="mt-1 text-xs text-[#5A6070]">
-          Assim que os clientes publicarem seus álbuns, eles ficarão disponíveis aqui.
-        </p>
-      </div>
-    );
+    return null;
   }
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-      {rows.map(({ client, event }) => (
-        <a
-          key={`${client.id}-${event.id}`}
-          href={event.url}
-          className="group flex items-center justify-between gap-4 rounded-2xl border border-[#0F1115]/10 bg-white p-4 sm:p-5 hover:border-[#0D9488] transition-colors"
-        >
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#F8F9FA] border border-[#0F1115]/8">
-              <ClientBrandMark themeKey={client.theme_key} size={24} />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-[#5A6070]">{client.name}</p>
-              <h3 className="text-sm sm:text-base font-semibold text-[#0F1115] truncate">
-                {event.name}
-              </h3>
-              <div className="mt-1 flex items-center gap-3 text-xs text-[#5A6070]">
-                <span className="inline-flex items-center gap-1">
-                  <Camera className="h-3.5 w-3.5 text-[#0D9488]" />
-                  {event.photo_count.toLocaleString("pt-BR")} fotos
-                </span>
-                {event.faces_count > 0 && (
-                  <span className="font-mono text-[11px] text-[#6B7280]">
-                    {event.faces_count.toLocaleString("pt-BR")} rostos
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
+    <div className="mt-10 flex flex-col items-center gap-3">
+      <span className="text-xs font-medium uppercase tracking-wider text-[#6E675F]">
+        Álbuns disponíveis
+      </span>
 
-          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F4F6F8] text-[#0F1115] group-hover:bg-[#0D9488] group-hover:text-white transition-colors">
-            <ArrowUpRight className="h-4 w-4" />
-          </span>
-        </a>
-      ))}
+      <div className="flex flex-wrap items-center justify-center gap-2.5">
+        {rows.map(({ client, event }) => {
+          const theme = resolveThemeByKey(client.theme_key);
+          return (
+            <a
+              key={`${client.id}-${event.id}`}
+              href={event.url}
+              onMouseEnter={() => prefetchOrigin(event.url)}
+              onClick={(clickEvent) => navigateWithTransition(clickEvent, event.url, theme.canvasBg)}
+              className="group inline-flex items-center gap-2.5 min-h-[44px] pl-2.5 pr-4 py-1.5 rounded-full border border-[#211E1D]/12 bg-white text-sm text-[#211E1D] hover:border-[#211E1D]/30 hover:bg-[#FCF9F2] transition-colors shadow-[0_8px_24px_-16px_rgba(33,30,29,0.22)]"
+            >
+              <ClientLogo
+                slug={client.slug}
+                logoUrl={client.branding.logo_url}
+                name={client.name}
+                size={26}
+                preferStatic
+              />
+              <span className="font-medium">{event.name}</span>
+              <span className="text-xs text-[#6E675F]">
+                {event.photo_count.toLocaleString("pt-BR")} fotos
+              </span>
+              <ArrowUpRight className="h-3.5 w-3.5 text-[#6E675F] group-hover:text-[#E6511A] transition-colors" />
+            </a>
+          );
+        })}
+      </div>
     </div>
   );
 }

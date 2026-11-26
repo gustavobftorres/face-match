@@ -2,7 +2,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, Check, Images } from "lucide-react";
 import { Link } from "react-router-dom";
 import { PublicEvent } from "@/lib/tenant-api";
-import { ClientBrandMark } from "@/themes/brand-marks";
+import { ClientLogo } from "@/themes/brand-marks";
 import { ClientThemeConfig } from "@/themes/types";
 import { springs } from "@/lib/animations";
 
@@ -12,6 +12,8 @@ interface EventSelectorProps {
   onSelectEvent: (event: PublicEvent) => void;
   isLoading: boolean;
   theme: ClientThemeConfig;
+  clientLogoUrl?: string | null;
+  clientName?: string;
 }
 
 export function EventSelector({
@@ -20,6 +22,8 @@ export function EventSelector({
   onSelectEvent,
   isLoading,
   theme,
+  clientLogoUrl,
+  clientName,
 }: EventSelectorProps) {
   const prefersReducedMotion = useReducedMotion();
 
@@ -40,24 +44,23 @@ export function EventSelector({
   if (events.length === 0) {
     return (
       <div
-        className="rounded-2xl border border-dashed p-8 sm:p-10 text-center"
-        style={{ borderColor: theme.border, backgroundColor: theme.canvasBg }}
+        className={`mx-auto max-w-xl border p-8 sm:p-10 text-center ${theme.cardRadiusClass}`}
+        style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg }}
       >
-        <div
-          className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border mb-4"
-          style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg }}
-        >
-          <ClientBrandMark themeKey={theme.key} size={24} />
-        </div>
-        <h3 className="text-lg font-semibold" style={{ color: theme.ink }}>
+        {theme.key === "siqui" && (
+          <div className="mx-auto flex items-center justify-center mb-4">
+            <ClientLogo slug={theme.key} logoUrl={clientLogoUrl} name={clientName} size={52} />
+          </div>
+        )}
+        <h3 className="text-base sm:text-lg font-medium" style={{ color: theme.ink }}>
           {theme.emptyStateTitle}
         </h3>
-        <p className="mt-1.5 text-sm max-w-md mx-auto" style={{ color: theme.inkMuted }}>
+        <p className="mt-1.5 text-sm max-w-sm mx-auto" style={{ color: theme.inkMuted }}>
           {theme.emptyStateBody}
         </p>
         <Link
           to="/painel"
-          className={`mt-5 inline-flex items-center gap-1.5 h-10 px-5 text-xs sm:text-sm font-medium transition-opacity hover:opacity-90 ${theme.buttonRadiusClass}`}
+          className={`mt-6 inline-flex items-center gap-1.5 h-10 px-5 text-xs sm:text-sm font-medium transition-opacity hover:opacity-90 ${theme.buttonRadiusClass}`}
           style={{ backgroundColor: theme.primary, color: theme.primaryText }}
         >
           <span>Acessar painel do cliente</span>

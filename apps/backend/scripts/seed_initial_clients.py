@@ -1,12 +1,14 @@
 import argparse
 import os
+import pathlib
 import sys
 from uuid import UUID, uuid4
 
 import psycopg
 
-from app.core.config import settings
+from app.core.config import REPO_ROOT, settings
 from app.db.provision_tenant import provision
+from app.services.branding import process_logo
 
 INITIAL_CLIENTS = (
     {
@@ -135,6 +137,22 @@ def _migrate_siqui_legacy_folder(database_url: str, siqui_tenant_id: str) -> dic
             }
 
 
+def _seed_client_logo(database_url: str, tenant_id: str, slug: str) -> bool:
+    logo_path = REPO_ROOT / "apps" / "frontend" / "public" / "clients" / f"{slug}.png"
+    if not logo_path.is_file():
+        return False
+    clean_png = process_logo(logo_path.read_bytes())
+    with psycopg.connect(database_url) as conn:
+        with conn.transaction():
+            updated = conn.execute(
+                """UPDATE public.tenant_branding
+                   SET logo_png = %s, theme_version = theme_version + 1
+                   WHERE tenant_id = %s AND logo_png IS NULL""",
+                (clean_png, UUID(tenant_id)),
+            ).rowcount
+    return updated > 0
+
+
 def seed(database_url: str, owner_email: str, owner_password: str | None, base_domain: str) -> dict:
     results = {}
     clean_base = base_domain.strip().lower()
@@ -159,6 +177,7 @@ def seed(database_url: str, owner_email: str, owner_password: str | None, base_d
                 owner_password=owner_password,
             )
             existing_id = client_res["tenant_id"]
+        _seed_client_logo(database_url, client_res["tenant_id"], slug)
         results[slug] = client_res
     siqui_migration = _migrate_siqui_legacy_folder(database_url, results["siqui"]["tenant_id"])
     return {"clients": results, "siqui_migration": siqui_migration}

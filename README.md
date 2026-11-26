@@ -1,75 +1,49 @@
-# face-match
+# Face Match
 
-Search for your face across photos in a Google Drive folder using AI face recognition.
+Multi-tenant facial recognition platform for event photography powered by Google Drive, PostgreSQL RLS, and `pgvector`.
+
+Read [AGENTS.md](./AGENTS.md) for all business rules, access policies, visual identity guidelines, and architectural decision records.
+
+## Architecture Overview
+
+- **Business Hub (`http://localhost:3000` / root domain):** Face Match navigation hub listing active clients (**Siqui**, **AnyClub**, **Apogee**) and published events.
+- **Client Event Hubs (`http://siqui.localhost:3000`, `http://anyclub.localhost:3000`, `http://apogee.localhost:3000`):** Each client renders its own visual identity and published events. **End users search their photos by selfie with zero login required.**
+- **Client Control Panel (`/painel` or `/manage` on each client subdomain):** Protected by client authentication (**Email/Password** or **Google Sign-In**) to create/edit/publish/delete events, index Google Drive folders (public links directly, or private folders via optional Drive OAuth), and customize branding.
 
 ## Structure
 
-```
+```text
 face-match/
+├── AGENTS.md        # Business rules, ADRs, client catalog & governance
 ├── apps/
-│   ├── backend/   # FastAPI + Celery + Redis (Python)
-│   └── frontend/  # Next.js (TypeScript)
+│   ├── backend/     # FastAPI + Celery + Redis + PostgreSQL RLS & pgvector
+│   └── frontend/    # React 19 + Vite 6 + Tailwind v4 (host-aware multi-tenant UI)
+├── docs/            # Calibration docs and implementation plans
 └── Makefile
 ```
 
-## Requirements
+## Local Development
 
-- Python 3.13+ (via pyenv recommended)
-- Node.js 18+
-- [Homebrew](https://brew.sh) (macOS) — used to install Redis and cmake
-- A Google Cloud project with OAuth 2.0 credentials and the Google Drive API enabled
+### 1. Environment Variables
+Copy `.env.example`, `apps/backend/.env.example`, and `apps/frontend/.env.example` into their respective `.env.local` files:
+- Point `apps/backend/.env.local`'s `DATABASE_URL` to a least-privilege PostgreSQL runtime role (no `SUPERUSER`, no `BYPASSRLS`).
+- Keep `SESSION_COOKIE_SECURE=false` only in local HTTP `*.localhost` development (`true` in production HTTPS).
+- Set `HUB_HOSTS=["localhost","127.0.0.1"]` and `APP_BASE_DOMAIN=localhost`.
 
-## Setup
-
-### 1. Google OAuth credentials
-
-Create `apps/backend/.env.local`:
-
-```env
-GOOGLE_CLIENT_ID=your_client_id
-GOOGLE_CLIENT_SECRET=your_client_secret
-GOOGLE_REDIRECT_URI=http://localhost:3000/auth/callback
-```
-
-Create `apps/frontend/.env.local`:
-
-```env
-NEXT_PUBLIC_API_URL=http://localhost:8000
-NEXT_PUBLIC_WS_URL=ws://localhost:8000/api/v1/ws/updates
-```
-
-The WebSocket value is the base URL. The client appends `/{scan_id}` and, when
-reconnecting, `?after_sequence=<last_seen_sequence>`.
-
-### 2. Install dependencies
-
+### 2. Database Setup (Owner Role)
 ```bash
-# Install cmake (required to compile dlib on macOS)
-brew install cmake dlib
-
-make install
+cd apps/backend
+DATABASE_URL=<owner-url> venv/bin/python -m app.db.migrate
+DATABASE_URL=<owner-url> venv/bin/python -m app.db.provision_context app_runtime
+DATABASE_ADMIN_URL=<owner-url> SEED_OWNER_EMAIL=owner@example.com SEED_OWNER_PASSWORD=<password> venv/bin/python -m scripts.seed_initial_clients
 ```
 
-### 3. Run locally
-
+### 3. Run Locally
 ```bash
 make dev
 ```
-
-- Frontend → http://localhost:3000
-- Backend  → http://localhost:8000
-
-### 4. Stop all services
-
-```bash
-make stop
-```
-
-## How it works
-
-1. Log in with Google to grant Drive read access
-2. Paste a Google Drive folder link
-3. Upload a reference photo of your face
-4. The backend scans every photo in the folder using `face_recognition`
-5. Scan-scoped, sequenced events stream back in real time via WebSocket and can
-   be replayed after a reconnect
+- Business Hub → `http://localhost:3000`
+- Siqui → `http://siqui.localhost:3000` (Panel: `/painel`)
+- AnyClub → `http://anyclub.localhost:3000` (Panel: `/painel`)
+- Apogee → `http://apogee.localhost:3000` (Panel: `/painel`)
+- Backend API → `http://localhost:8000`

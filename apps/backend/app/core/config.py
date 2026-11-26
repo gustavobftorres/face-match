@@ -2,15 +2,16 @@ from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
-# Monorepo checkout: <repo>/apps/backend. Containers copy backend to /app;
-# in that layout the backend itself is the only project root.
-REPO_ROOT = (BACKEND_ROOT.parent.parent
-             if BACKEND_ROOT.name == 'backend' and BACKEND_ROOT.parent.name == 'apps'
-             else BACKEND_ROOT)
+REPO_ROOT = (
+    BACKEND_ROOT.parent.parent
+    if BACKEND_ROOT.name == "backend" and BACKEND_ROOT.parent.name == "apps"
+    else BACKEND_ROOT
+)
+
 
 class Settings(BaseSettings):
     API_V1_STR: str = "/api/v1"
-    PROJECT_NAME: str = "Face Recon Drive"
+    PROJECT_NAME: str = "Face Match"
     REDIS_URL: str = "redis://localhost:6379/0"
     ALLOWED_ORIGINS: list[str] = ["*"]
     GOOGLE_CLIENT_ID: str = ""
@@ -18,7 +19,11 @@ class Settings(BaseSettings):
     GOOGLE_REDIRECT_URI: str = "http://localhost:3000/auth/callback"
     DATABASE_URL: str = ""
     DATABASE_URL_UNPOOLED: str = ""
+    DATABASE_ADMIN_URL: str = ""
     GALLERY_DISPATCHER_DATABASE_URL: str = ""
+    APP_BASE_DOMAIN: str = "localhost"
+    HUB_HOSTS: list[str] = ["localhost", "127.0.0.1"]
+    SESSION_COOKIE_SECURE: bool = True
     FACE_MATCH_DB_PATH: str = str(BACKEND_ROOT / "face_match_embeddings.db")
     THUMBNAIL_CACHE_DIR: str = str(BACKEND_ROOT / ".cache" / "thumbnails")
     PREWARM_THUMBNAILS_ON_SEARCH: bool = True
@@ -44,8 +49,20 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    def is_hub_host(self, hostname: str) -> bool:
+        normalized = hostname.strip().lower().split(":", 1)[0]
+        return normalized in {entry.strip().lower() for entry in self.HUB_HOSTS}
+
+
 settings = Settings()
-for _env_attr in ("REDIS_URL", "DATABASE_URL", "DATABASE_URL_UNPOOLED", "GALLERY_DISPATCHER_DATABASE_URL"):
+for _env_attr in (
+    "REDIS_URL",
+    "DATABASE_URL",
+    "DATABASE_URL_UNPOOLED",
+    "DATABASE_ADMIN_URL",
+    "GALLERY_DISPATCHER_DATABASE_URL",
+    "APP_BASE_DOMAIN",
+):
     _env_val = getattr(settings, _env_attr, "")
     if isinstance(_env_val, str):
         setattr(settings, _env_attr, _env_val.strip("'\" \n"))

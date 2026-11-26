@@ -1,0 +1,109 @@
+# Face Match — Business Rules, Architecture & Agent Governance
+
+This document is the authoritative record of business rules, architectural decisions, client identities, and engineering conventions for **Face Match**. Every contributor and AI agent MUST read this file before altering product behavior, routes, schemas, or authentication, and MUST update this file whenever a new business or architectural decision is introduced.
+
+---
+
+## 1. Product Domain & Business Rules
+
+### 1.1 Hierarchy
+- **Business Hub (Face Match):** Root domain (`HUB_HOSTS`) acting as the navigation directory for active clients and their published events.
+- **Client (Tenant):** An organization/brand (`tenants`) with its own subdomain(s), visual identity (`tenant_branding`), authorized administrators (`tenant_memberships`), and **N events**.
+- **Event:** Belongs strictly to one Client (`events.tenant_id`), has lifecycle states (`draft`, `published`, `closed`), links to a Google Drive folder, and owns indexed facial vectors (`event_faces`).
+
+### 1.2 Access Control Matrix
+| Action | End User (Anonymous) | Authenticated Client (`owner`/`admin` of Host tenant) | Operator CLI (Owner DB Role) |
+|---|---|---|---|
+| Browse Business Hub (`/` on root domain) | Allowed | Allowed | Allowed |
+| Browse Client Hub (`/` and `/eventos/:eventSlug` on client subdomain) | Allowed (`published` events only) | Allowed | Allowed |
+| Upload selfie & search matched photos in a published event | **Allowed — zero login required** | Allowed | Allowed |
+| View/download matched photos from a published event | Allowed (scoped to files belonging to that published event) | Allowed | Allowed |
+| Create, edit, publish, unpublish, close, or delete events | **Denied (401/403)** | **Allowed (tenant-scoped)** | Allowed |
+| Attach/index Google Drive folders into events | **Denied (401/403)** | **Allowed (tenant-scoped)** | Allowed |
+| Manage client branding (palette, tagline, Instagram, logo) | **Denied (401/403)** | **Allowed (tenant-scoped)** | Allowed |
+| Provision new Clients (Tenants) or bind new hostnames | Denied (no public HTTP route) | Denied | **Allowed (`provision_tenant`)** |
+
+**Non-negotiable Rules:**
+1. End users MUST NEVER be required to log in to view published events or search their photos by selfie.
+2. Creating events or indexing Google Drive folders MUST ALWAYS require an authenticated Client account (`owner` or `admin` membership in the tenant resolved from `Host`). Legacy anonymous folder indexing (`POST /api/v1/folders/index`) is permanently disabled (`403`).
+3. A Client MUST NEVER read, modify, or index events, faces, or branding belonging to another Client.
+4. Draft and closed events MUST NEVER be exposed on public endpoints (`GET /api/v1/hub/clients`, `GET /api/v1/public/events`, search, or image delivery).
+
+---
+
+## 2. Architectural Decision Records (ADRs)
+
+### ADR-001: Subdomain-Based Multi-Tenancy with Root Business Hub
+- **Decision:** Resolve clients exclusively via the HTTP `Host` header (`siqui.<base>`, `anyclub.<base>`, `apogee.<base>`), ignoring proxy-spoofable headers like `X-Forwarded-Host`. Root hosts configured in `HUB_HOSTS` (e.g., `localhost`, `127.0.0.1`, `facematch.com`, `www.facematch.com`) serve the Face Match Business Hub.
+- **Dynamic URLs:** Hub links to client subdomains are derived dynamically from the incoming request scheme/host/port or configured `APP_BASE_DOMAIN` — never hardcoded in source code.
+- **Local Development:** `*.localhost` resolves natively to `127.0.0.1` (RFC 6761), enabling `http://localhost:3000` (Hub) alongside `http://siqui.localhost:3000`, `http://anyclub.localhost:3000`, and `http://apogee.localhost:3000` without editing `/etc/hosts`.
+
+### ADR-002: PostgreSQL `FORCE ROW LEVEL SECURITY` + Non-Privileged Runtime Role
+- **Decision:** Every tenant-owned table (`tenants`, `tenant_domains`, `tenant_branding`, `tenant_memberships`, `tenant_invitations`, `login_challenges`, `app_sessions`, `events`, `event_participations`, `event_faces`, `gallery_*`) enforces `FORCE ROW LEVEL SECURITY` keyed on transaction-local `app.tenant_id` (`tenant_session(url, tenant_id)`).
+- **Least Privilege:** Application runtime connections MUST use a dedicated role without `SUPERUSER` or `BYPASSRLS` (`app_runtime`), provisioned exclusively via `python -m app.db.provision_context <runtime-role>`. Cross-tenant public discovery on the root Hub runs solely through the narrowly scoped `SECURITY DEFINER` function `public.list_public_hub_clients()`.
+
+### ADR-003: `pgvector` Event Face Storage (`event_faces`) + Drive Image Proxy Cache
+- **Decision:** Replace `bytea`-in-Postgres gallery storage (`gallery_photos`, previously capped at 30 photos) for production event galleries with `public.event_faces` storing 128-D `vector(128)` embeddings under tenant RLS with `pgvector` / `lakebase_ann` indexing, paired with disk-cached `thumb`/`preview` variants and streamed `full` downloads from Google Drive (`GET /api/v1/public/events/{event_id}/images/{file_id}`).
+- **Rationale:** Real events contain 700+ photos (e.g., Siqui's `16.10.2026 - siqui` has 792 photos / 2,346 faces). Storing raw JPEGs in PostgreSQL `bytea` exhausts Neon storage quotas and slows search; `pgvector` delivers sub-second similarity matching while verifying file-to-event ownership under RLS before serving any image.
+
+### ADR-004: Hybrid Client Authentication (Email/Password + Google Sign-In)
+- **Decision:** The Client Control Panel (`/painel` and `/manage`) supports both:
+  1. **Email & Password** (`POST /api/v1/session/password`) using stdlib `scrypt` salted hashes (`password_service.py`) verified against `users.password_hash` and `tenant_memberships`.
+  2. **Google Identity Sign-In** (`POST /api/v1/session/challenge` + `POST /api/v1/session/google`) verifying nonce, audience, signature, and verified email invitations (`claim_tenant_invitations`).
+- **Session Security:** Both methods mint the same host-bound `app_sessions` record (SHA-256 hashed token stored server-side) with `HttpOnly` session cookie + CSRF token cookie (`X-CSRF-Token` required on all mutations) + strict `Origin` header validation.
+  - Production MUST keep `SESSION_COOKIE_SECURE=true` (uses `__Host-` cookie prefixes and enforces HTTPS `Origin`).
+  - Local HTTP `*.localhost` development may set `SESSION_COOKIE_SECURE=false` in untracked `.env.local` (uses `fm_session`/`fm_csrf` while preserving `HttpOnly`, CSRF, and exact `Host` `Origin` checks).
+- **Drive Access:** Public Google Drive folders are indexed directly from their folder URL/ID without requiring OAuth. Optional Google Drive OAuth connection in the panel allows indexing private Drive folders.
+
+### ADR-005: Distinct Visual Identity System
+- **Face Match Business Hub (`/` on root domain):** Clean neutral editorial showcase (`#F8F9FA` canvas, `#FFFFFF` cards, `#0F1115` ink, `#0D9488` emerald active accent) designed to frame client brands without colliding visually with any client.
+- **Client 1 — Siqui (`slug: siqui`, `theme_key: siqui`, `@_siqui`):** Preserves the groovy retro warm identity (`#FCF9F2`, `#211E1D`, `#E6511A`, `#F7B519`, `#BA78D3`, `#6D238E`, `#F383AA`, `#82C5B6`, `DaisyMark`, `SquiggleUnderline`, `AntigravityParticles`, `WaveHorizon`). Initial published album: `16.10.2026 - siqui` (792 photos / 2,346 faces).
+- **Client 2 — AnyClub (`slug: anyclub`, `theme_key: anyclub`, `@anyclubfl`):** Sunlit coastal run-club identity (`#FAF6F0` warm paper, `#1C1917` charcoal ink, `#C61F61` hibiscus pink primary, `#FF6F4A` coral, `#F5B700` sun gold, organic `AnyClubMark`).
+- **Client 3 — Apogee (`slug: apogee`, `theme_key: apogee`, `@apogeefln`):** Minimalist high-contrast tech-editorial identity (`#F5F2EB` stone canvas, `#0B1020` midnight navy ink, `#0057FF` / `#0047D1` electric cobalt blue, geometric 8-point starburst `ApogeeMark`, sharp corners, monospace metadata).
+
+### ADR-006: Continuous Integration & Versioned Pre-Push Quality Gate
+- **Decision:** Enforce automated test verification at two layers using shared modular scripts in `scripts/ci/`:
+  1. **Local Push Lock (`.githooks/pre-push`):** Activated via `core.hooksPath=.githooks` (`scripts/ci/install-git-hooks.sh`, root `npm install` `prepare`, or `make install-hooks`). Blocks `git push` whenever `scripts/ci/run-test-pipeline.sh` (`apps/backend` `pytest` + `apps/frontend` `npm test && npm run build`) fails. Remote ref deletion-only pushes skip the suite.
+  2. **GitHub Actions CI (`.github/workflows/ci.yml`):** Runs on every branch push and pull request targeting `main`, executing `frontend` (`Frontend Tests & Build`), `backend` (`Backend Tests` with ephemeral `pgvector/pgvector:pg16` + `redis:7-alpine` services and non-privileged `app_runtime` role provisioned by `scripts/ci/prepare-test-db.py`), and `ci-gate` (`CI Pipeline`) for Branch Protection enforcement.
+
+---
+
+## 3. Client Onboarding & Operations Runbook
+
+All provisioning commands run out-of-band with the privileged owner URL (`DATABASE_ADMIN_URL` / `DATABASE_URL` of migration owner), never via HTTP:
+
+1. **Apply migrations:**
+   ```bash
+   cd apps/backend && DATABASE_URL=<owner-url> venv/bin/python -m app.db.migrate
+   ```
+2. **Grant least-privilege runtime permissions:**
+   ```bash
+   cd apps/backend && DATABASE_URL=<owner-url> venv/bin/python -m app.db.provision_context app_runtime
+   ```
+3. **Provision a new client (Google invite and/or initial email+password):**
+   ```bash
+   cd apps/backend && DATABASE_URL=<owner-url> venv/bin/python -m app.db.provision_tenant \
+     --name "Client Name" \
+     --slug client-slug \
+     --hostname client-slug.example.com \
+     --owner-email owner@client.com \
+     --owner-password "<strong-password>" \
+     --theme-key custom \
+     --tagline "Short brand tagline" \
+     --instagram-url "https://www.instagram.com/client/"
+   ```
+4. **Seed initial clients (Siqui, AnyClub, Apogee) and migrate Siqui's existing Drive album:**
+   ```bash
+   cd apps/backend && DATABASE_URL=<owner-url> venv/bin/python -m scripts.seed_initial_clients
+   ```
+
+---
+
+## 4. Engineering & Documentation Governance
+
+1. **Zero In-Code Comments:** Source files (`.py`, `.ts`, `.tsx`, `.sql`, `.css`, `.mjs`) MUST contain zero comments and zero docstrings. Code clarity comes from naming and modularity.
+2. **Markdown Documentation Mandatory:**
+   - Every directory/module MUST contain an up-to-date `README.md` explaining its responsibility, file relationships, and main input/output flows.
+   - Any new business rule, access policy, tenant/theme addition, or architectural decision MUST be recorded in this `AGENTS.md`.
+3. **No Hardcoded Secrets or URLs:** Credentials, DB URLs, base domains, hub hosts, and cookie flags MUST come from environment variables (`.env` / `.env.local`).
+4. **Tests Before Completion:** Every change to RLS, auth, public search, or frontend APIs must pass backend `pytest` and frontend `npm test && npm run build`.

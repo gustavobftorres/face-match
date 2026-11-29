@@ -36,7 +36,7 @@ def world(monkeypatch):
     migrate(ADMIN)
     with psycopg.connect(RUNTIME) as conn:
         role = conn.execute('SELECT current_user').fetchone()[0]
-    with psycopg.connect(ADMIN) as conn:  # other tests grant broad table privileges to this role
+    with psycopg.connect(ADMIN) as conn:
         conn.execute(sql.SQL('REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {}').format(sql.Identifier(role)))
     provision_runtime(ADMIN, role)
     monkeypatch.setattr(settings, 'DATABASE_URL', RUNTIME)
@@ -57,12 +57,13 @@ def world(monkeypatch):
     def client(host):
         return TestClient(app, base_url=f'https://{host}', headers={'origin': f'https://{host}'})
 
-    def login(host, subject, email=None, verified=True):
+    def login(host, subject, email=None, verified=True, expect=200):
         state['emails'][subject], state['verified'][subject] = email, verified
         c = client(host)
         state['nonce'] = c.post(f'{V1}/session/challenge').json()['nonce']
-        assert c.post(f'{V1}/session/google', json={'id_token': subject}).status_code == 200
-        return c
+        result = c.post(f'{V1}/session/google', json={'id_token': subject})
+        assert result.status_code == expect
+        return c if expect == 200 else result
 
     def mutate(c, method, path, **kwargs):
         headers = kwargs.pop('headers', {})
@@ -74,30 +75,50 @@ def world(monkeypatch):
 
 def test_invitation_binds_owner_to_verified_email_only(world):
     a, b = world['tenants']['a'], world['tenants']['b']
-    login = world['login']
-    # Same email but unverified (e.g. a spoofed claim) never becomes a member.
-    impostor = login(a['host'], 'impostor-' + world['suffix'], a['email'], verified=False)
+    login, suffix = world['login'], world['suffix']
+    owner_subject = 'owner-a-' + suffix
+    impostor = login(a['host'], 'impostor-' + suffix, a['email'], verified=False)
     assert impostor.get(f'{V1}/admin/access').status_code == 403
-    # Verified email of A's invited owner has no power on tenant B.
-    assert login(b['host'], 'cross-' + world['suffix'], a['email']).get(f'{V1}/admin/access').status_code == 403
-    owner = login(a['host'], 'owner-a-' + world['suffix'], a['email'])
+    assert login(b['host'], owner_subject, a['email']).get(f'{V1}/admin/access').status_code == 403
+    owner = login(a['host'], owner_subject, a['email'])
     assert owner.get(f'{V1}/admin/access').json() == {'role': 'owner'}
-    # The impostor session predates the claim but is a different user: still denied.
     assert impostor.get(f'{V1}/admin/access').status_code == 403
     with psycopg.connect(ADMIN) as conn:
-        assert conn.execute("SELECT claimed_by IS NOT NULL FROM tenant_invitations WHERE tenant_id = %s", (a['id'],)).fetchone() == (True,)
-        # A claimed invitation cannot be replayed by another account with the same verified email.
+        owner_id = conn.execute('SELECT id FROM users WHERE google_subject = %s', (owner_subject,)).fetchone()[0]
+        assert conn.execute("SELECT claimed_by FROM tenant_invitations WHERE tenant_id = %s", (a['id'],)).fetchone() == (owner_id,)
+        assert conn.execute("SELECT count(*) FROM tenant_memberships WHERE tenant_id = %s", (b['id'],)).fetchone() == (0,)
         conn.execute("DELETE FROM tenant_memberships WHERE tenant_id = %s", (a['id'],))
-    assert login(a['host'], 'second-' + world['suffix'], a['email']).get(f'{V1}/admin/access').status_code == 403
-    # Expired invitations are not claimable; re-running provisioning refreshes them.
+    assert login(a['host'], owner_subject, a['email']).get(f'{V1}/admin/access').status_code == 403
+    rejected = login(a['host'], 'second-' + suffix, a['email'], expect=409)
+    assert rejected.json()['detail'] == 'Email already linked to another account'
+    assert SESSION_COOKIE not in rejected.cookies
     with psycopg.connect(ADMIN) as conn:
+        assert conn.execute('SELECT count(*) FROM users WHERE google_subject = %s', ('second-' + suffix,)).fetchone() == (0,)
+        assert conn.execute('SELECT count(*) FROM tenant_memberships WHERE tenant_id = %s', (a['id'],)).fetchone() == (0,)
         conn.execute("UPDATE tenant_invitations SET claimed_at = NULL, claimed_by = NULL, expires_at = now() - interval '1 second' WHERE tenant_id = %s", (a['id'],))
-    assert login(a['host'], 'late-' + world['suffix'], a['email']).get(f'{V1}/admin/access').status_code == 403
-    with pytest.raises(ValueError, match='slug already exists'):  # reviving an expired invitation needs the flag
-        provision_tenant(ADMIN, 'Tenant a', f"a-{world['suffix']}", a['host'], a['email'])
-    assert login(a['host'], 'still-late-' + world['suffix'], a['email']).get(f'{V1}/admin/access').status_code == 403
-    provision_tenant(ADMIN, 'Tenant a', f"a-{world['suffix']}", a['host'], a['email'], existing_tenant_id=a['id'])
-    assert login(a['host'], 'fresh-' + world['suffix'], a['email']).get(f'{V1}/admin/access').json() == {'role': 'owner'}
+    assert login(a['host'], owner_subject, a['email']).get(f'{V1}/admin/access').status_code == 403
+    with pytest.raises(ValueError, match='slug already exists'):
+        provision_tenant(ADMIN, 'Tenant a', f"a-{suffix}", a['host'], a['email'])
+    assert login(a['host'], owner_subject, a['email']).get(f'{V1}/admin/access').status_code == 403
+    provision_tenant(ADMIN, 'Tenant a', f"a-{suffix}", a['host'], a['email'], existing_tenant_id=a['id'])
+    assert login(a['host'], owner_subject, a['email']).get(f'{V1}/admin/access').json() == {'role': 'owner'}
+    assert impostor.get(f'{V1}/admin/access').status_code == 403
+
+
+def test_existing_user_keeps_email_when_new_verified_email_is_taken(world):
+    a, suffix = world['tenants']['a'], world['suffix']
+    holder_email, mover_email = f'holder-{suffix}@example.test', f'mover-{suffix}@example.test'
+    world['login'](a['host'], 'holder-' + suffix, holder_email)
+    world['login'](a['host'], 'mover-' + suffix, mover_email)
+    moved = world['login'](a['host'], 'mover-' + suffix, holder_email)
+    assert moved.get(f'{V1}/session').json()['email'] == mover_email
+    with psycopg.connect(ADMIN) as conn:
+        rows = dict(conn.execute('SELECT google_subject, email FROM users WHERE google_subject IN (%s, %s)', ('holder-' + suffix, 'mover-' + suffix)).fetchall())
+    assert rows == {'holder-' + suffix: holder_email, 'mover-' + suffix: mover_email}
+    renamed_email = f'renamed-{suffix}@example.test'
+    world['login'](a['host'], 'mover-' + suffix, renamed_email)
+    with psycopg.connect(ADMIN) as conn:
+        assert conn.execute('SELECT email FROM users WHERE google_subject = %s', ('mover-' + suffix,)).fetchone() == (renamed_email,)
 
 
 def test_admin_api_isolation_roles_csrf_and_branding(world):
@@ -112,7 +133,6 @@ def test_admin_api_isolation_roles_csrf_and_branding(world):
         conn.execute("INSERT INTO tenant_memberships VALUES (%s, %s, 'admin')", (a['id'], uid))
     assert admin_a2.get(f'{V1}/admin/access').json() == {'role': 'admin'}
 
-    # Participants and anonymous callers cannot use any admin route.
     anonymous = client(a['host'])
     for c, status in ((participant, 403), (anonymous, 401)):
         assert c.get(f'{V1}/admin/events').status_code == status
@@ -124,7 +144,6 @@ def test_admin_api_isolation_roles_csrf_and_branding(world):
         else:
             assert anonymous.post(f'{V1}/admin/events', json={'name': 'X', 'slug': 'xxx'}).status_code in (401, 403)
 
-    # CSRF and Origin are required on every mutation.
     body = {'name': 'Corrida 2027', 'slug': 'corrida'}
     assert owner_a.post(f'{V1}/admin/events', json=body).status_code == 403
     assert owner_a.post(f'{V1}/admin/events', json=body, headers={'x-csrf-token': 'wrong'}).status_code == 403
@@ -138,7 +157,7 @@ def test_admin_api_isolation_roles_csrf_and_branding(world):
     assert mutate(owner_a, 'POST', '/admin/events', json={**body, 'tenant_id': b['id']}).status_code == 422
     event_b = mutate(owner_b, 'POST', '/admin/events', json={'name': 'Festival', 'slug': 'corrida'}).json()['id']
     listing = owner_a.get(f'{V1}/admin/events').json()['events']
-    assert [e['id'] for e in listing] == [event_a]  # includes drafts, excludes B
+    assert [e['id'] for e in listing] == [event_a]
     assert admin_a2.get(f'{V1}/admin/events').json()['events'][0]['id'] == event_a
 
     assert participant.get(f'{V1}/public/events/{event_a}').status_code == 404
@@ -154,7 +173,6 @@ def test_admin_api_isolation_roles_csrf_and_branding(world):
     assert mutate(owner_a, 'POST', f'/admin/events/{event_a}/close').json()['status'] == 'closed'
     assert mutate(owner_a, 'POST', f'/admin/events/{event_a}/publish').json()['status'] == 'published'
 
-    # Tenant A's admin cannot touch B's event even with B's id on A's host.
     assert owner_a.get(f'{V1}/admin/events/{event_b}').status_code == 404
     for method, path, kwargs in (('PATCH', f'/admin/events/{event_b}', {'json': {'name': 'Hacked'}}),
                                  ('POST', f'/admin/events/{event_b}/publish', {}),
@@ -163,13 +181,11 @@ def test_admin_api_isolation_roles_csrf_and_branding(world):
         assert mutate(owner_a, method, path, **kwargs).status_code == 404
     with psycopg.connect(ADMIN) as conn:
         assert conn.execute('SELECT name, status FROM events WHERE id = %s', (event_b,)).fetchone() == ('Festival', 'draft')
-    # A's session cookie is useless on B's hostname.
     stolen = client(b['host'])
     stolen.cookies.set(SESSION_COOKIE, owner_a.cookies.get(SESSION_COOKIE), domain=b['host'], path='/')
     assert stolen.get(f'{V1}/admin/events').status_code == 401
     assert owner_b.get(f'{V1}/admin/events/{event_a}').status_code == 404
 
-    # Branding: predefined palettes only; the public context reflects the result.
     assert mutate(owner_a, 'PUT', '/admin/branding', json={'palette': 'nope'}).status_code == 422
     assert mutate(owner_a, 'PUT', '/admin/branding', json={'palette': 'ocean', 'colors': {'primary': 'red'}}).status_code == 422
     assert mutate(owner_a, 'PUT', '/admin/branding', json={'palette': 'ocean'}).json()['colors']['primary'] == '#0b5fa5'
@@ -185,7 +201,6 @@ def test_admin_api_isolation_roles_csrf_and_branding(world):
     assert owner_a.get(f'{V1}/admin/branding/palette-suggestion').status_code == 404
     assert anonymous.get(f'{V1}/admin/branding/palette-suggestion').status_code == 401
 
-    # Logo: raster only, decoded and re-encoded, scoped to the tenant host.
     assert mutate(owner_a, 'PUT', '/admin/branding/logo', files={'logo': ('l.svg', b'<svg xmlns="http://www.w3.org/2000/svg"/>', 'image/svg+xml')}).status_code == 422
     assert mutate(owner_a, 'PUT', '/admin/branding/logo', files={'logo': ('l.png', b'\x89PNG\r\n\x1a\nnot an image', 'image/png')}).status_code == 422
     assert mutate(owner_a, 'PUT', '/admin/branding/logo', files={'logo': ('l.png', b'x' * (1024 * 1024 + 70000), 'image/png')}).status_code == 413
@@ -202,19 +217,15 @@ def test_admin_api_isolation_roles_csrf_and_branding(world):
     assert served.status_code == 200 and served.headers['content-type'] == 'image/png'
     assert served.headers['x-content-type-options'] == 'nosniff' and 'immutable' in served.headers['cache-control']
     assert Image.open(BytesIO(served.content)).size == (512, 171)
-    # Conditional requests are honoured.
     cached = anonymous.get(ctx['logo_url'], headers={'if-none-match': served.headers['etag']})
     assert cached.status_code == 304 and not cached.content
     assert anonymous.get(ctx['logo_url'], headers={'if-none-match': '"other"'}).status_code == 200
-    # Token of A's logo on B's host never works, and B has no logo.
     assert client(b['host']).get(ctx['logo_url']).status_code == 404
     assert owner_b.get(f'{V1}/tenant/context').json()['branding']['logo_url'] is None
     assert owner_b.get(f'{V1}/admin/branding').json()['logo_url'] is None
-    # Wrong / malformed tokens: 404 and never cacheable.
     for bad in ('0' * 32, 'zz', token_a[:-1], token_a.upper()):
         miss = anonymous.get(f'{V1}/tenant/logo/{bad}.png')
         assert miss.status_code == 404 and miss.headers['cache-control'] == 'no-store'
-    # Replacing the logo invalidates the previous URL; removing it kills the current one.
     assert mutate(owner_a, 'PUT', '/admin/branding/logo', files={'logo': ('l.png', png((50, 50), (1, 2, 3, 255)), 'image/png')}).status_code == 200
     new_url = owner_a.get(f'{V1}/admin/branding').json()['logo_url']
     assert new_url != ctx['logo_url']
@@ -244,7 +255,6 @@ def test_rls_blocks_cross_tenant_writes_for_runtime_role(world):
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         with tenant_session(RUNTIME, a['id']) as conn:
             conn.execute("INSERT INTO tenant_branding (tenant_id, palette) VALUES (%s, 'sunset') ON CONFLICT (tenant_id) DO UPDATE SET palette = 'sunset'", (b['id'],))
-    # No context at all denies everything, and runtime cannot mint memberships or read invitations.
     with psycopg.connect(RUNTIME) as conn:
         assert conn.execute('SELECT count(*) FROM events').fetchone() == (0,)
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
@@ -274,7 +284,6 @@ def test_provisioning_cli_is_idempotent_validated_and_not_http(world):
         assert conn.execute('SELECT count(*), min(palette) FROM tenant_branding WHERE tenant_id = %s', (tid,)).fetchone() == (1, 'violet')
         assert conn.execute('SELECT email, role FROM tenant_invitations WHERE tenant_id = %s', (tid,)).fetchall() == [(args[3].lower(), 'owner')]
         assert conn.execute('SELECT count(*) FROM tenant_memberships WHERE tenant_id = %s', (tid,)).fetchone() == (0,)
-    # Another tenant cannot take over the hostname.
     with pytest.raises(ValueError, match='hostname already belongs'):
         provision_tenant(ADMIN, 'Other', f'other-{suffix}', args[2], 'other@example.test')
     bad = [('N', 'admin', 'x.example.test', 'o@example.test'), ('N', 'api', 'x.example.test', 'o@example.test'),
@@ -286,13 +295,9 @@ def test_provisioning_cli_is_idempotent_validated_and_not_http(world):
     for item in bad:
         with pytest.raises(ValueError):
             provision_tenant(ADMIN, *item)
-    # The runtime role cannot provision at all.
     with pytest.raises(ValueError, match='migration-owner'):
         provision_tenant(RUNTIME, 'Z', f'zeta-{suffix}', f'zeta-{suffix}.example.test', 'z@example.test')
-    # No HTTP route can create tenants or organizers.
     from app.main import app
-    # Every mutating route is enumerated; tenant creation is not among them, and any new
-    # route must be added here consciously. Routes that touch tenant data sit under /admin.
     mutating = sorted(f'{method.upper()} {path}' for path, item in app.openapi()['paths'].items()
                       for method in item if method in ('post', 'put', 'patch', 'delete'))
     assert mutating == sorted([
@@ -303,7 +308,6 @@ def test_provisioning_cli_is_idempotent_validated_and_not_http(world):
         'POST /api/v1/admin/events/{event_id}/unpublish', 'POST /api/v1/admin/events/{event_id}/close',
         'PUT /api/v1/admin/branding', 'PUT /api/v1/admin/branding/logo', 'DELETE /api/v1/admin/branding/logo'])
     assert not [p for p in app.openapi()['paths'] if any(w in p for w in ('provision', 'organizer', '/tenants', 'invitation', 'membership'))]
-    # And the runtime role has no table privilege to create tenants or memberships itself.
     with psycopg.connect(ADMIN) as conn:
         with psycopg.connect(RUNTIME) as rt:
             role = rt.execute('SELECT current_user').fetchone()[0]
@@ -318,19 +322,16 @@ def test_existing_slug_is_never_taken_over_implicitly(world):
     info = provision_tenant(ADMIN, 'Taken', slug, host, owner)
     tid = info['tenant_id']
     stranger = f'stranger-{suffix}@example.test'
-    # A new hostname and/or a different owner for an existing slug is refused by default.
     for args in (('Taken', slug, f'evil-{suffix}.example.test', stranger), ('Taken', slug, host, stranger), ('Taken', slug, f'evil-{suffix}.example.test', owner)):
         with pytest.raises(ValueError, match='slug already exists'):
             provision_tenant(ADMIN, *args)
     with psycopg.connect(ADMIN) as conn:
         assert conn.execute('SELECT email FROM tenant_invitations WHERE tenant_id = %s', (tid,)).fetchall() == [(owner,)]
         assert conn.execute('SELECT count(*) FROM tenant_domains WHERE tenant_id = %s', (tid,)).fetchone() == (1,)
-    # The explicit id must match.
     with pytest.raises(ValueError, match='does not match'):
         provision_tenant(ADMIN, 'Taken', slug, host, stranger, existing_tenant_id=str(uuid4()))
     with pytest.raises(ValueError, match='UUID'):
         provision_tenant(ADMIN, 'Taken', slug, host, stranger, existing_tenant_id='nope')
-    # Explicit confirmation adds the owner and revokes the other pending invitation.
     result = provision_tenant(ADMIN, 'Taken', slug, f'second-{suffix}.example.test', stranger, existing_tenant_id=tid)
     assert result['created'] is False and result['owner_invited'] is True
     with psycopg.connect(ADMIN) as conn:
@@ -372,7 +373,7 @@ def test_claim_function_requires_matching_tenant_context(world):
             with tenant_session(RUNTIME, a['id']) as conn:
                 conn.execute('SELECT public.claim_tenant_invitations(%s, %s)', (tenant_arg, uid))
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
-        with psycopg.connect(RUNTIME) as conn:  # no context at all
+        with psycopg.connect(RUNTIME) as conn:
             conn.execute('SELECT public.claim_tenant_invitations(%s, %s)', (b['id'], uid))
     with psycopg.connect(ADMIN) as conn:
         assert conn.execute('SELECT claimed_at FROM tenant_invitations WHERE tenant_id = %s AND email = %s', (b['id'], email)).fetchone() == (None,)
@@ -382,7 +383,7 @@ def test_claim_function_requires_matching_tenant_context(world):
 def test_large_noisy_logo_is_fitted_not_500(world):
     import random
     a = world['tenants']['a']
-    owner = world['login'](a['host'], 'noisy-' + world['suffix'], a['email'])  # claims A's owner invitation
+    owner = world['login'](a['host'], 'noisy-' + world['suffix'], a['email'])
     noisy = Image.frombytes('RGB', (1024, 1024), random.Random(1).randbytes(1024 * 1024 * 3))
     for quality in (80, 60, 40, 20):
         out = BytesIO()
@@ -410,7 +411,6 @@ def test_event_text_validation_and_column_privileges(world):
     for body in ({'name': '   '}, {'name': 'a\x00'}, {'description': 'a\x00'}, {'slug': 'x\x00'}):
         assert mutate(owner, 'PATCH', f'/admin/events/{event}', json=body).status_code == 422, body
     assert mutate(owner, 'PATCH', f'/admin/events/{event}', json={'description': 'line1\nline2'}).status_code == 200
-    # Runtime UPDATE is column-level, even after a broad grant is re-run away by provision_context.
     with psycopg.connect(RUNTIME) as conn:
         role = conn.execute('SELECT current_user').fetchone()[0]
     with psycopg.connect(ADMIN) as conn:
@@ -443,15 +443,14 @@ def test_flagless_rerun_cannot_revive_corrected_typo_invitation(world):
     typo, right = f'typo-{key}@example.test', f'right-{key}@example.test'
     info, slug, host = _fresh_tenant(world, typo)
     tid = info['tenant_id']
-    provision_tenant(ADMIN, 'Fresh', slug, host, right, existing_tenant_id=tid)  # operator corrects the address
-    with pytest.raises(ValueError, match='slug already exists'):  # the original flagless command no longer works
+    provision_tenant(ADMIN, 'Fresh', slug, host, right, existing_tenant_id=tid)
+    with pytest.raises(ValueError, match='slug already exists'):
         provision_tenant(ADMIN, 'Fresh', slug, host, typo)
     with psycopg.connect(ADMIN) as conn:
         rows = {e: (r is not None, x) for e, r, x in conn.execute('SELECT email, revoked_at, expires_at > now() FROM tenant_invitations WHERE tenant_id = %s', (tid,))}
-    assert rows == {typo: (True, True), right: (False, True)}  # typo revoked (not merely expired); right untouched and live
+    assert rows == {typo: (True, True), right: (False, True)}
     assert login(host, 'typo-' + key, typo).get(f'{V1}/admin/access').status_code == 403
     assert login(host, 'right-' + key, right).get(f'{V1}/admin/access').json() == {'role': 'owner'}
-    # A flagless run for the live-then-claimed new owner is a harmless verification and changes nothing.
     assert provision_tenant(ADMIN, 'Fresh', slug, host, right)['owner_invited'] is False
 
 
@@ -489,14 +488,13 @@ def test_provision_context_is_authoritative_over_preexisting_grants(world):
     with psycopg.connect(ADMIN) as conn:
         for table in tables:
             conn.execute(sql.SQL('GRANT ALL ON public.{} TO {}').format(sql.Identifier(table), sql.Identifier(role)))
-    provision_runtime(ADMIN, role)  # after the grants committed
+    provision_runtime(ADMIN, role)
     with psycopg.connect(ADMIN) as conn:
         granted = {(t, p) for t in tables for p in ('SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER')
                    if conn.execute('SELECT has_table_privilege(%s, %s, %s)', (role, f'public.{t}', p)).fetchone()[0]}
         columns = {(t, c, k) for t, c in (('events', 'name'), ('events', 'tenant_id'), ('tenant_branding', 'logo_png'), ('tenant_branding', 'logo_url'))
                    for k in ('INSERT', 'UPDATE')
                    if conn.execute('SELECT has_column_privilege(%s, %s, %s, %s)', (role, f'public.{t}', c, k)).fetchone()[0]}
-    # Only SELECT remains at table level on these; writes are column-level for events/branding.
     assert granted == {('events', 'SELECT'), ('tenant_branding', 'SELECT'), ('tenants', 'SELECT'), ('tenant_memberships', 'SELECT')}
     assert columns == {('events', 'name', 'UPDATE'), ('tenant_branding', 'logo_png', 'INSERT'), ('tenant_branding', 'logo_png', 'UPDATE')} | {('events', 'name', 'INSERT'), ('events', 'tenant_id', 'INSERT')}
 

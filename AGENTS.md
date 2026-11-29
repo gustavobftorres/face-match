@@ -20,7 +20,7 @@ This document is the authoritative record of business rules, architectural decis
 | View/download matched photos from a published event | Allowed (scoped to files belonging to that published event) | Allowed | Allowed |
 | Create, edit, publish, unpublish, close, or delete events | **Denied (401/403)** | **Allowed (tenant-scoped)** | Allowed |
 | Attach/index Google Drive folders into events | **Denied (401/403)** | **Allowed (tenant-scoped)** | Allowed |
-| Manage client branding (palette, tagline, Instagram, logo) | **Denied (401/403)** | **Allowed (tenant-scoped)** | Allowed |
+| Manage client branding (logo, preset or custom page colors, logo-based palette suggestion, tagline, Instagram) | **Denied (401/403)** | **Allowed (tenant-scoped)** | Allowed |
 | Provision new Clients (Tenants) or bind new hostnames | Denied (no public HTTP route) | Denied | **Allowed (`provision_tenant`)** |
 
 **Non-negotiable Rules:**
@@ -63,6 +63,11 @@ This document is the authoritative record of business rules, architectural decis
 - **Client 2 — AnyClub (`slug: anyclub`, `theme_key: anyclub`, `@anyclubfl`):** Sunlit coastal run-club identity (`#FAF6F0` warm paper, `#1C1917` charcoal ink, `#C61F61` hibiscus pink primary, `#FF6F4A` coral, `#F5B700` sun gold) featuring AnyClub's authentic circular logo (`public/clients/anyclub.png` + `tenant_branding.logo_png`).
 - **Client 3 — Apogee (`slug: apogee`, `theme_key: apogee`, `@apogeefln`):** Minimalist high-contrast tech-editorial identity (`#F5F2EB` stone canvas, `#0B1020` midnight navy ink, `#0057FF` / `#0047D1` electric cobalt blue, monospace metadata) featuring Apogee's authentic asymmetric starburst logo (`public/clients/apogee.png` + `tenant_branding.logo_png`).
 - **Cross-Subdomain Transitions:** Pre-paint `<head>` background sync by subdomain (`index.html`), synchronous initial theme inference (`inferClientSlugFromHost`), CSS `@view-transition { navigation: auto; }`, origin preconnect on hover (`prefetchOrigin`), and a canvas-tinted transition veil (`DomainTransitionOverlay` + `navigateWithTransition`) eliminate white flashes and theme snaps between Hub and Client subdomains.
+
+### ADR-007: Tenant-Customizable Page Colors with Logo-Derived Suggestions
+- **Decision:** Client admins (`owner`/`admin`) customize their page colors from `/painel` → identity tab using one of three paths: a predefined palette (`PALETTES`), a palette suggested from their uploaded logo (`GET /api/v1/admin/branding/palette-suggestion`, also auto-requested after each logo upload), or six free colors (`background`, `surface`, `text`, `primary`, `secondary`, `accent`) sent as `PUT /api/v1/admin/branding {colors}` and stored as `palette = custom` in `tenant_branding.colors`.
+- **Validation:** Custom colors must be lowercase `#rrggbb` with exactly the six keys and `text` contrast ≥ 4.5:1 against `background` and `surface` (enforced server-side by `normalize_colors` and mirrored in the panel, which blocks saving). Button label color is chosen at render time between white and dark ink for maximum contrast. Suggestions always satisfy the same rules.
+- **Rendering:** A tenant whose `palette` equals its `theme_key` keeps the hand-tuned preset (Siqui, AnyClub, Apogee look unchanged). Any other palette overrides every color token while layout, copy, and motifs stay tied to `theme_key`; the hero "suas fotos" squiggle uses `accent` (thick stroke) + `primary` (thin stroke), and particles/footer waves use the derived `motifPalette`. The resolved canvas is cached per hostname (`fm_canvas:<host>` in `localStorage`) so `index.html` pre-paints custom backgrounds without a flash, and Hub transition veils use each client's resolved canvas.
 
 ### ADR-006: Continuous Integration & Versioned Pre-Push Quality Gate
 - **Decision:** Enforce automated test verification at two layers using shared modular scripts in `scripts/ci/`:

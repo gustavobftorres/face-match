@@ -165,14 +165,20 @@ def login(
         if existing:
             user = existing[0]
             conn.execute(
-                "UPDATE users SET email = COALESCE(%s, email), display_name = COALESCE(%s, display_name) WHERE id = %s",
-                (verified_email, display_name, user),
+                """UPDATE users u SET
+                       email = CASE WHEN EXISTS (SELECT 1 FROM users o WHERE lower(o.email) = %s AND o.id <> u.id)
+                                    THEN u.email ELSE COALESCE(%s, u.email) END,
+                       display_name = COALESCE(%s, u.display_name)
+                   WHERE u.id = %s""",
+                (verified_email, verified_email, display_name, user),
             )
         elif verified_email:
             by_email = conn.execute(
-                "SELECT id FROM users WHERE lower(email) = %s AND google_subject IS NULL",
+                "SELECT id, google_subject FROM users WHERE lower(email) = %s",
                 (verified_email,),
             ).fetchone()
+            if by_email and by_email[1] is not None:
+                raise HTTPException(409, "Email already linked to another account")
             if by_email:
                 user = by_email[0]
                 conn.execute(

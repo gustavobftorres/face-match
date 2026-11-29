@@ -14,7 +14,7 @@ This module exposes HTTP endpoints for the Face Match Business Hub, tenant-scope
   - `POST /api/v1/public/events/{event_id}/search`: Runs `pgvector` facial search against `event_faces` under tenant RLS and pre-warms thumbnails.
   - `GET /api/v1/public/events/{event_id}/images/{file_id}`: Verifies file ownership in the published event and serves cached `thumb`/`preview` JPEGs or streams full Drive images.
 - `app_session.py`:
-  - `POST /api/v1/session/challenge` & `POST /api/v1/session/google`: Host-bound Google Identity Sign-In with nonce verification and invitation claim.
+  - `POST /api/v1/session/challenge` & `POST /api/v1/session/google`: Host-bound Google Identity Sign-In with nonce verification and invitation claim. A verified email is linked to at most one user: an unknown Google account whose verified email already belongs to another Google-linked user is rejected with `409`; an email already held by a password-only user is linked to that user; an existing user whose new verified email belongs to someone else keeps their stored email.
   - `POST /api/v1/session/password`: Host-bound Email & Password (`scrypt`) sign-in for authorized `owner`/`admin` members.
   - `GET /api/v1/session` & `DELETE /api/v1/session`: Session inspection and CSRF-protected logout.
   - `require_csrf(request, auth)`: Shared `Origin` + `X-CSRF-Token` check used by every authenticated mutation.

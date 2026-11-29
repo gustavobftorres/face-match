@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -13,6 +14,7 @@ from app.api.tenant_admin import router as tenant_admin_router
 from app.api.tenant_context import router as tenant_context_router
 from app.api.upload_limit import LogoUploadLimit
 from app.core.config import settings
+from app.db.runtime_role import assert_safe_runtime_role
 from app.services.image_cache_service import image_cache_service
 
 logging.basicConfig(
@@ -24,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    await asyncio.to_thread(assert_safe_runtime_role, settings.DATABASE_URL)
     yield
     await image_cache_service.close()
 

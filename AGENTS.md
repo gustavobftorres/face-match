@@ -41,7 +41,8 @@ This document is the authoritative record of business rules, architectural decis
 
 ### ADR-002: PostgreSQL `FORCE ROW LEVEL SECURITY` + Non-Privileged Runtime Role
 - **Decision:** Every tenant-owned table (`tenants`, `tenant_domains`, `tenant_branding`, `tenant_memberships`, `tenant_invitations`, `login_challenges`, `app_sessions`, `events`, `event_participations`, `event_faces`, and the retired `gallery_*` tables) enforces `FORCE ROW LEVEL SECURITY` keyed on transaction-local `app.tenant_id` (`tenant_session(url, tenant_id)`).
-- **Least Privilege:** Application runtime connections MUST use a dedicated role without `SUPERUSER` or `BYPASSRLS` (`app_runtime`), provisioned exclusively via `python -m app.db.provision_context <runtime-role>`. Cross-tenant public discovery on the root Hub runs solely through the narrowly scoped `SECURITY DEFINER` function `public.list_public_hub_clients()`.
+- **Least Privilege:** Application runtime connections MUST use a dedicated role without `SUPERUSER` or `BYPASSRLS` (`app_runtime`), provisioned exclusively via `python -m app.db.provision_context <runtime-role>`, which is authoritative: it revokes every direct privilege the role holds in schema `public` (tables, columns, sequences, routines, schema) and re-grants only the column-scoped privileges the application code uses (never TRUNCATE; none on `tenant_domains`, `tenant_invitations`, `event_participations` or `gallery_*`; the full list lives in `apps/backend/app/db/README.md`). Cross-tenant public discovery on the root Hub runs solely through the narrowly scoped `SECURITY DEFINER` function `public.list_public_hub_clients()`.
+- **Startup Enforcement:** The API (FastAPI lifespan in `app/main.py`) and the Celery worker (`worker_init` signal in `app/core/celery_app.py`) call `assert_safe_runtime_role(settings.DATABASE_URL)` (`app/db/runtime_role.py`) and refuse to start when `DATABASE_URL` is empty, unreachable (10 s `connect_timeout` unless the URL sets one), or connects as a role that: has `SUPERUSER`, `BYPASSRLS` or `CREATEROLE`; is a member (direct, inherited or `NOINHERIT`, via `pg_has_role(..., 'MEMBER')`) of any `SUPERUSER`/`BYPASSRLS` role or of the predefined roles `pg_read_all_data`, `pg_write_all_data`, `pg_execute_server_program`, `pg_write_server_files`, `pg_read_server_files`; or is (or is a member of) the owner of the current database, of schema `public` (owned by `pg_database_owner` on PostgreSQL 15+, i.e. the database owner), or of any table in schema `public`. There is no override flag; the migration owner URL belongs only in `DATABASE_ADMIN_URL` / out-of-band CLI commands.
 
 ### ADR-003: `pgvector` Event Face Storage (`event_faces`) + Drive Image Proxy Cache
 - **Decision:** Replace `bytea`-in-Postgres gallery storage (`gallery_photos`, previously capped at 30 photos) for production event galleries with `public.event_faces` storing 128-D `vector(128)` embeddings under tenant RLS with `pgvector` / `lakebase_ann` indexing, paired with disk-cached `thumb`/`preview` variants and streamed `full` downloads from Google Drive (`GET /api/v1/public/events/{event_id}/images/{file_id}`).
@@ -64,11 +65,6 @@ This document is the authoritative record of business rules, architectural decis
 - **Client 3 — Apogee (`slug: apogee`, `theme_key: apogee`, `@apogeefln`):** Minimalist high-contrast tech-editorial identity (`#F5F2EB` stone canvas, `#0B1020` midnight navy ink, `#0057FF` / `#0047D1` electric cobalt blue, monospace metadata) featuring Apogee's authentic asymmetric starburst logo (`public/clients/apogee.png` + `tenant_branding.logo_png`).
 - **Cross-Subdomain Transitions:** Pre-paint `<head>` background sync by subdomain (`index.html`), synchronous initial theme inference (`inferClientSlugFromHost`), CSS `@view-transition { navigation: auto; }`, origin preconnect on hover (`prefetchOrigin`), and a canvas-tinted transition veil (`DomainTransitionOverlay` + `navigateWithTransition`) eliminate white flashes and theme snaps between Hub and Client subdomains.
 
-### ADR-007: Tenant-Customizable Page Colors with Logo-Derived Suggestions
-- **Decision:** Client admins (`owner`/`admin`) customize their page colors from `/painel` → identity tab using one of three paths: a predefined palette (`PALETTES`), a palette suggested from their uploaded logo (`GET /api/v1/admin/branding/palette-suggestion`, also auto-requested after each logo upload), or six free colors (`background`, `surface`, `text`, `primary`, `secondary`, `accent`) sent as `PUT /api/v1/admin/branding {colors}` and stored as `palette = custom` in `tenant_branding.colors`.
-- **Validation:** Custom colors must be lowercase `#rrggbb` with exactly the six keys and `text` contrast ≥ 4.5:1 against `background` and `surface` (enforced server-side by `normalize_colors` and mirrored in the panel, which blocks saving). Button label color is chosen at render time between white and dark ink for maximum contrast. Suggestions always satisfy the same rules.
-- **Rendering:** A tenant whose `palette` equals its `theme_key` keeps the hand-tuned preset (Siqui, AnyClub, Apogee look unchanged). Any other palette overrides every color token while layout, copy, and motifs stay tied to `theme_key`; the hero "suas fotos" squiggle uses `accent` (thick stroke) + `primary` (thin stroke), and particles/footer waves use the derived `motifPalette`. The resolved canvas is cached per hostname (`fm_canvas:<host>` in `localStorage`) so `index.html` pre-paints custom backgrounds without a flash, and Hub transition veils use each client's resolved canvas.
-
 ### ADR-006: Continuous Integration & Versioned Pre-Push Quality Gate
 - **Decision:** Every pull request and every push to `main` must pass the same checks, defined once in `scripts/ci/` and run by both GitHub Actions and a local pre-push hook. Branch protection on `main` requires only the aggregate `CI Pipeline` check.
 - **GitHub Actions (`.github/workflows/ci.yml`):** `dorny/paths-filter` skips frontend or backend jobs a PR does not touch (pushes to `main` run everything); outdated PR runs are cancelled.
@@ -84,6 +80,11 @@ This document is the authoritative record of business rules, architectural decis
 - **Dependabot (`.github/dependabot.yml`):** weekly grouped minor/patch updates for pip, npm and GitHub Actions; monthly for the Docker base image.
 - **Local Push Lock (`.githooks/pre-push`):** activated via `core.hooksPath=.githooks` (`scripts/ci/install-git-hooks.sh`, root `npm install` `prepare`, `make install-hooks`, or `make install`). Runs `scripts/ci/run-test-pipeline.sh` (governance, ruff, `pytest`, frontend checks); deletion-only pushes skip it and `SKIP_PRE_PUSH=1` bypasses it locally (CI still enforces everything).
 
+### ADR-007: Tenant-Customizable Page Colors with Logo-Derived Suggestions
+- **Decision:** Client admins (`owner`/`admin`) customize their page colors from `/painel` → identity tab using one of three paths: a predefined palette (`PALETTES`), a palette suggested from their uploaded logo (`GET /api/v1/admin/branding/palette-suggestion`, also auto-requested after each logo upload), or six free colors (`background`, `surface`, `text`, `primary`, `secondary`, `accent`) sent as `PUT /api/v1/admin/branding {colors}` and stored as `palette = custom` in `tenant_branding.colors`.
+- **Validation:** Custom colors must be lowercase `#rrggbb` with exactly the six keys and `text` contrast ≥ 4.5:1 against `background` and `surface` (enforced server-side by `normalize_colors` and mirrored in the panel, which blocks saving). Button label color is chosen at render time between white and dark ink for maximum contrast. Suggestions always satisfy the same rules.
+- **Rendering:** A tenant whose `palette` equals its `theme_key` keeps the hand-tuned preset (Siqui, AnyClub, Apogee look unchanged). Any other palette overrides every color token while layout, copy, and motifs stay tied to `theme_key`; the hero "suas fotos" squiggle uses `accent` (thick stroke) + `primary` (thin stroke), and particles/footer waves use the derived `motifPalette`. The resolved canvas is cached per hostname (`fm_canvas:<host>` in `localStorage`) so `index.html` pre-paints custom backgrounds without a flash, and Hub transition veils use each client's resolved canvas.
+
 ---
 
 ## 3. Client Onboarding & Operations Runbook
@@ -94,11 +95,17 @@ All provisioning commands run out-of-band with the privileged owner URL (`DATABA
    ```bash
    cd apps/backend && DATABASE_URL=<owner-url> venv/bin/python -m app.db.migrate
    ```
-2. **Grant least-privilege runtime permissions:**
+2. **Create the runtime login role (once per database cluster), connected as the owner via SQL:**
+   ```sql
+   CREATE ROLE app_runtime LOGIN PASSWORD '<strong-password>' NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB;
+   ```
+   Do not make it the owner of the database, schema `public` or any table, and do not grant it `CREATEROLE` or membership in the owner, any `SUPERUSER`/`BYPASSRLS` role, or `pg_read_all_data` / `pg_write_all_data` / `pg_*_server_*` predefined roles. On managed providers (e.g. Neon), roles created through the provider console are typically members of a privileged provider role and will be rejected at startup; create the role with SQL instead.
+3. **Grant least-privilege runtime permissions:**
    ```bash
    cd apps/backend && DATABASE_URL=<owner-url> venv/bin/python -m app.db.provision_context app_runtime
    ```
-3. **Provision a new client (Google invite and/or initial email+password):**
+4. **Point the application at the runtime role:** set `DATABASE_URL=postgresql://app_runtime:<strong-password>@<host>/<db>` in `.env` / `.env.local` (API and Celery worker), and keep the owner URL only in `DATABASE_ADMIN_URL` for migrations and provisioning. The API and the worker verify the role at startup and refuse to start with the owner URL or any other privileged role (ADR-002).
+5. **Provision a new client (Google invite and/or initial email+password):**
    ```bash
    cd apps/backend && DATABASE_URL=<owner-url> venv/bin/python -m app.db.provision_tenant \
      --name "Client Name" \
@@ -110,7 +117,7 @@ All provisioning commands run out-of-band with the privileged owner URL (`DATABA
      --tagline "Short brand tagline" \
      --instagram-url "https://www.instagram.com/client/"
    ```
-4. **Seed initial clients (Siqui, AnyClub, Apogee) and migrate Siqui's existing Drive album:**
+6. **Seed initial clients (Siqui, AnyClub, Apogee) and migrate Siqui's existing Drive album:**
    ```bash
    cd apps/backend && DATABASE_URL=<owner-url> venv/bin/python -m scripts.seed_initial_clients
    ```

@@ -175,12 +175,25 @@ def test_admin_api_isolation_roles_csrf_and_branding(world):
     assert mutate(owner_a, 'PUT', '/admin/branding', json={'palette': 'ocean'}).json()['colors']['primary'] == '#0b5fa5'
     assert owner_a.get(f'{V1}/tenant/context').json()['branding']['palette'] == 'ocean'
     assert owner_b.get(f'{V1}/admin/branding').json()['palette'] == 'violet'
+    custom = {'primary': '#AA2255', 'secondary': '#331144', 'accent': '#ffcc00', 'background': '#fff8f0', 'surface': '#ffffff', 'text': '#1a1a1a'}
+    assert mutate(owner_a, 'PUT', '/admin/branding', json={'colors': {**custom, 'primary': 'red'}}).status_code == 422
+    assert mutate(owner_a, 'PUT', '/admin/branding', json={'colors': {**custom, 'text': '#fff8f0'}}).status_code == 422
+    saved = mutate(owner_a, 'PUT', '/admin/branding', json={'colors': custom}).json()
+    assert saved['palette'] == 'custom' and saved['colors']['primary'] == '#aa2255'
+    assert owner_a.get(f'{V1}/tenant/context').json()['branding']['colors']['background'] == '#fff8f0'
+    assert owner_b.get(f'{V1}/tenant/context').json()['branding']['palette'] == 'violet'
+    assert owner_a.get(f'{V1}/admin/branding/palette-suggestion').status_code == 404
+    assert anonymous.get(f'{V1}/admin/branding/palette-suggestion').status_code == 401
 
     # Logo: raster only, decoded and re-encoded, scoped to the tenant host.
     assert mutate(owner_a, 'PUT', '/admin/branding/logo', files={'logo': ('l.svg', b'<svg xmlns="http://www.w3.org/2000/svg"/>', 'image/svg+xml')}).status_code == 422
     assert mutate(owner_a, 'PUT', '/admin/branding/logo', files={'logo': ('l.png', b'\x89PNG\r\n\x1a\nnot an image', 'image/png')}).status_code == 422
     assert mutate(owner_a, 'PUT', '/admin/branding/logo', files={'logo': ('l.png', b'x' * (1024 * 1024 + 70000), 'image/png')}).status_code == 413
     assert mutate(owner_a, 'PUT', '/admin/branding/logo', files={'logo': ('l.png', png((900, 300)), 'image/png')}).status_code == 200
+    suggested = owner_a.get(f'{V1}/admin/branding/palette-suggestion')
+    assert suggested.status_code == 200 and 'no-store' in suggested.headers['cache-control']
+    assert set(suggested.json()['colors']) == set(custom)
+    assert owner_b.get(f'{V1}/admin/branding/palette-suggestion').status_code == 404
     ctx = owner_a.get(f'{V1}/tenant/context').json()['branding']
     token_a = ctx['logo_url'].rsplit('/', 1)[1].removesuffix('.png')
     assert ctx['logo_url'] == f'/api/v1/tenant/logo/{token_a}.png' and len(token_a) == 32

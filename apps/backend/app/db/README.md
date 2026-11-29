@@ -20,11 +20,11 @@ After migration, an administrator must provision each existing or new runtime ro
 DATABASE_URL=<migration-owner-url> python -m app.db.provision_context <runtime-role>
 ```
 
-This grants execute on the narrowly scoped lookup function, SELECT on RLS-protected tenants and branding, and schema usage; it revokes direct privileges on the private lookup table from that role. Ensure the role has no indirect grants via PUBLIC or role memberships and cannot create objects in trusted schemas. The command does not remove unrelated existing grants. The endpoint accepts only a validated Host header, ignoring X-Forwarded-Host; the ingress must preserve the validated external Host. Reserved first labels are admin, api, auth and www. Unknown or suspended tenants return 404. The endpoint is public identity/branding only and does not authorize any legacy route.
+The command is authoritative for that role in schema `public` (see "Runtime role grants" below); among other things it grants execute on the narrowly scoped lookup function and leaves no privilege on the private lookup table. It only manages the role's own direct grants: ensure the role has no indirect grants via PUBLIC or role memberships and cannot create objects in trusted schemas. The endpoint accepts only a validated Host header, ignoring X-Forwarded-Host; the ingress must preserve the validated external Host. Reserved first labels are admin, api, auth and www. Unknown or suspended tenants return 404. The endpoint is public identity/branding only and does not authorize any legacy route.
 
 ## Application session and event access
 
-Apply migration 003 and rerun `python -m app.db.provision_context <runtime-role>` with the migration-owner URL. It grants the runtime role access to global users, tenant-scoped sessions and login challenges, and RLS-protected events, memberships and participations. The runtime role must remain non-owner, non-superuser and without BYPASSRLS or privileged inherited roles. Users are global: database access to that table is not tenant isolated; application authorization remains essential.
+Apply migration 003 and rerun `python -m app.db.provision_context <runtime-role>` with the migration-owner URL. It grants the runtime role access to global users, tenant-scoped sessions and login challenges, and RLS-protected events and memberships (see "Runtime role grants"). The runtime role must remain non-owner, non-superuser and without BYPASSRLS or privileged inherited roles. Users are global: database access to that table is not tenant isolated; application authorization remains essential.
 
 The new, separate API uses `POST /api/v1/session/challenge` to create a one-use five-minute nonce and host-only secure challenge cookie. The client must obtain a Google ID token with that exact nonce and the configured `GOOGLE_CLIENT_ID` as audience, then send it to `POST /api/v1/session/google` from the same HTTPS origin. The server verifies Google's signature, issuer, audience and expiration and identifies the user by subject, never by email. Both challenge and session records are bound to the canonical hostname, including when one tenant has multiple domains. The eight-hour host-only session is HttpOnly, Secure and SameSite=Strict; only its hash is stored. `GET /api/v1/session` identifies the session, and `DELETE /api/v1/session` requires the `X-CSRF-Token` header matching the `__Host-fm_csrf` cookie and the same HTTPS Origin. It revokes the session server-side. Tenant comes only from Host, not the client body.
 
@@ -32,7 +32,7 @@ This is a backend primitive: there is no frontend login integration, central OAu
 
 ## Retired bytea event gallery
 
-Migration 004 created the preliminary bytea gallery (`gallery_jobs`, `gallery_photos`, `gallery_searches`, `gallery_results`, capped at 30 photos per event). Its routes, worker, recovery dispatcher and upload cap were removed in favour of `event_faces` + pgvector (ADR-003). The tables and their runtime grants remain in place until a follow-up migration drops them; no code reads or writes them.
+Migration 004 created the preliminary bytea gallery (`gallery_jobs`, `gallery_photos`, `gallery_searches`, `gallery_results`, capped at 30 photos per event). Its routes, worker, recovery dispatcher and upload cap were removed in favour of `event_faces` + pgvector (ADR-003). The tables remain in place until a follow-up migration drops them; no code reads or writes them and `provision_context` grants the runtime role nothing on them (or on `event_participations`).
 
 ### Docker Compose
 
@@ -40,7 +40,7 @@ Migration 004 created the preliminary bytea gallery (`gallery_jobs`, `gallery_ph
 
 ## Tenant administration, provisioning and owner binding
 
-**Deploy order:** apply migration 005, then rerun `python -m app.db.provision_context <runtime-role>`, then deploy the new code. Login calls `claim_tenant_invitations`, so code deployed before the migration and grants makes login fail with 500. The migration role must bypass FORCE RLS (it backfills `events.updated_at` from `created_at`). provision_context is authoritative for `events`, `tenant_branding`, `tenants`, `tenant_domains`, `tenant_memberships` and `tenant_invitations`: it revokes ALL on them from the runtime role (including grants from earlier provisioning or default privileges) and regrants only SELECT (events, branding, tenants, memberships) plus column-level writes (INSERT on id, tenant_id, name, slug, description; UPDATE on name, slug, description, status, updated_at for events; INSERT/UPDATE on palette, colors, logo_png and, for UPDATE, theme_version for branding; `tenant_id`, `logo_url` and `created_at` are not updatable). The runtime role has no DELETE on events and no table privileges on `tenant_invitations`, `tenant_memberships` writes, `tenants` or `tenant_domains` writes.
+**Deploy order:** apply migration 005, then rerun `python -m app.db.provision_context <runtime-role>`, then deploy the new code. Login calls `claim_tenant_invitations`, so code deployed before the migration and grants makes login fail with 500. The migration role must bypass FORCE RLS (it backfills `events.updated_at` from `created_at`). provision_context is authoritative (see "Runtime role grants"): `tenant_id`, `logo_url` and `created_at` are not updatable, and the runtime role has no privileges on `tenant_invitations` or `tenant_domains` and no writes on `tenants` or `tenant_memberships`. DELETE on `events` is granted for `DELETE /api/v1/admin/events/{id}`; FORCE RLS confines it to the session tenant and `event_faces` rows go with it by `ON DELETE CASCADE`.
 
 Tenants are created only by an operator, never over HTTP, with the migration-owner URL (superuser or BYPASSRLS):
 
@@ -60,3 +60,21 @@ Apply migration `006_client_hub_and_pgvector_events.sql` and rerun `python -m ap
 - Extends `events` with Google Drive metadata (`drive_folder_id`, `drive_access_token`, `photo_count`, `faces_count`, `index_status`, `indexed_at`) and adds RLS-protected `public.event_faces` (`vector(128)` + `lakebase_ann` index when available).
 - Exposes `SECURITY DEFINER` function `public.list_public_hub_clients()` (granted only to the runtime role) so the root Business Hub can list active clients and their published events without granting cross-tenant table access.
 - `provision_tenant.py` supports `--theme-key`, `--tagline`, `--instagram-url`, and `--owner-password` to bootstrap email/password + Google owner access out-of-band.
+
+## Runtime role grants
+
+`python -m app.db.provision_context <runtime-role>` (run with the migration-owner URL) is authoritative and idempotent. In one transaction it first revokes everything the role directly holds in schema `public` (all tables and their column privileges, all sequences, all routines, and the schema itself), then grants exactly what the application code uses:
+
+| Object | Privileges |
+|---|---|
+| schema `public` | USAGE (no CREATE) |
+| `tenants`, `tenant_memberships` | SELECT |
+| `tenant_branding` | SELECT; INSERT (tenant_id, palette, colors, logo_png, tagline, instagram_url); UPDATE (palette, colors, logo_png, theme_version, tagline, instagram_url) |
+| `events` | SELECT, DELETE; INSERT (id, tenant_id, name, slug, description); UPDATE (name, slug, description, status, updated_at, drive_folder_id, drive_access_token, photo_count, faces_count, index_status, indexed_at) |
+| `event_faces` | SELECT, DELETE; INSERT (id, tenant_id, event_id, file_id, file_name, download_url, thumbnail_url, encoding) |
+| `users` | SELECT; INSERT (id, google_subject, email, display_name); UPDATE (google_subject, email, display_name) |
+| `login_challenges` | SELECT, DELETE; INSERT (tenant_id, hostname, nonce_hash, expires_at) |
+| `app_sessions` | SELECT; INSERT (token_hash, tenant_id, hostname, user_id, csrf_hash, expires_at); UPDATE (revoked_at) |
+| functions | EXECUTE on `current_tenant_id()` (RLS policies), `lookup_tenant_hostname(text)`, `claim_tenant_invitations(uuid, uuid)`, `list_public_hub_clients()` |
+
+Nothing else is granted: no TRUNCATE (it bypasses RLS), no privileges on `tenant_domains`, `tenant_invitations`, `tenant_hostname_lookup`, `event_participations`, `gallery_*` or `schema_migrations`, and no EXECUTE on `gallery_pending_jobs()` or `sync_tenant_hostname_lookup()`. `users.password_hash` is written only by `provision_tenant` (owner URL); the runtime role only reads it. Extension routines in `public` (pgvector) stay usable through their default PUBLIC grants. Any new table, column write or function used by runtime code must be added here and in `provision_context.py`, then provisioning rerun.

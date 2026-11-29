@@ -4,6 +4,38 @@ import sys
 import psycopg
 from psycopg import sql
 
+REVOKE_STATEMENTS = (
+    "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {}",
+    "REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM {}",
+    "REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM {}",
+    "REVOKE ALL ON SCHEMA public FROM {}",
+)
+
+GRANT_STATEMENTS = (
+    "GRANT USAGE ON SCHEMA public TO {}",
+    "GRANT SELECT ON public.tenants, public.tenant_memberships TO {}",
+    "GRANT SELECT, DELETE ON public.events TO {}",
+    "GRANT INSERT (id, tenant_id, name, slug, description) ON public.events TO {}",
+    "GRANT UPDATE (name, slug, description, status, updated_at, drive_folder_id, drive_access_token, photo_count, faces_count, index_status, indexed_at) ON public.events TO {}",
+    "GRANT SELECT ON public.tenant_branding TO {}",
+    "GRANT INSERT (tenant_id, palette, colors, logo_png, tagline, instagram_url) ON public.tenant_branding TO {}",
+    "GRANT UPDATE (palette, colors, logo_png, theme_version, tagline, instagram_url) ON public.tenant_branding TO {}",
+    "GRANT SELECT, DELETE ON public.event_faces TO {}",
+    "GRANT INSERT (id, tenant_id, event_id, file_id, file_name, download_url, thumbnail_url, encoding) ON public.event_faces TO {}",
+    "GRANT SELECT ON public.users TO {}",
+    "GRANT INSERT (id, google_subject, email, display_name) ON public.users TO {}",
+    "GRANT UPDATE (google_subject, email, display_name) ON public.users TO {}",
+    "GRANT SELECT, DELETE ON public.login_challenges TO {}",
+    "GRANT INSERT (tenant_id, hostname, nonce_hash, expires_at) ON public.login_challenges TO {}",
+    "GRANT SELECT ON public.app_sessions TO {}",
+    "GRANT INSERT (token_hash, tenant_id, hostname, user_id, csrf_hash, expires_at) ON public.app_sessions TO {}",
+    "GRANT UPDATE (revoked_at) ON public.app_sessions TO {}",
+    "GRANT EXECUTE ON FUNCTION public.current_tenant_id() TO {}",
+    "GRANT EXECUTE ON FUNCTION public.lookup_tenant_hostname(text) TO {}",
+    "GRANT EXECUTE ON FUNCTION public.claim_tenant_invitations(uuid, uuid) TO {}",
+    "GRANT EXECUTE ON FUNCTION public.list_public_hub_clients() TO {}",
+)
+
 
 def provision(database_url: str, runtime_role: str) -> None:
     with psycopg.connect(database_url) as connection:
@@ -14,26 +46,7 @@ def provision(database_url: str, runtime_role: str) -> None:
         if role is None or any(role):
             raise ValueError("runtime role must exist and must not be superuser or BYPASSRLS")
         identifier = sql.Identifier(runtime_role)
-        for statement in (
-            "REVOKE ALL ON public.events, public.tenant_branding, public.tenants, public.tenant_domains, "
-            "public.tenant_memberships, public.tenant_invitations, public.event_faces FROM {}",
-            "GRANT USAGE ON SCHEMA public TO {}",
-            "GRANT SELECT ON public.tenants, public.tenant_branding, public.events, public.tenant_memberships, public.event_participations TO {}",
-            "GRANT SELECT, INSERT, UPDATE ON public.users TO {}",
-            "GRANT SELECT, INSERT, DELETE ON public.login_challenges TO {}",
-            "GRANT SELECT, INSERT, UPDATE ON public.app_sessions TO {}",
-            "GRANT SELECT, INSERT, UPDATE, DELETE ON public.gallery_jobs, public.gallery_photos, public.gallery_searches, public.gallery_results TO {}",
-            "GRANT SELECT, INSERT, UPDATE, DELETE ON public.event_faces TO {}",
-            "GRANT INSERT (id, tenant_id, name, slug, description, drive_folder_id, drive_access_token, photo_count, faces_count, index_status, indexed_at) ON public.events TO {}",
-            "GRANT UPDATE (name, slug, description, status, updated_at, drive_folder_id, drive_access_token, photo_count, faces_count, index_status, indexed_at) ON public.events TO {}",
-            "GRANT DELETE ON public.events TO {}",
-            "GRANT INSERT (tenant_id, palette, colors, logo_png, theme_key, tagline, instagram_url) ON public.tenant_branding TO {}",
-            "GRANT UPDATE (palette, colors, logo_png, theme_version, theme_key, tagline, instagram_url) ON public.tenant_branding TO {}",
-            "GRANT EXECUTE ON FUNCTION public.lookup_tenant_hostname(text) TO {}",
-            "GRANT EXECUTE ON FUNCTION public.claim_tenant_invitations(uuid, uuid) TO {}",
-            "GRANT EXECUTE ON FUNCTION public.list_public_hub_clients() TO {}",
-            "REVOKE ALL ON public.tenant_hostname_lookup FROM {}",
-        ):
+        for statement in REVOKE_STATEMENTS + GRANT_STATEMENTS:
             connection.execute(sql.SQL(statement).format(identifier))
 
 

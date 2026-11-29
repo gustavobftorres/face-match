@@ -36,8 +36,6 @@ def world(monkeypatch):
     migrate(ADMIN)
     with psycopg.connect(RUNTIME) as conn:
         role = conn.execute('SELECT current_user').fetchone()[0]
-    with psycopg.connect(ADMIN) as conn:
-        conn.execute(sql.SQL('REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {}').format(sql.Identifier(role)))
     provision_runtime(ADMIN, role)
     monkeypatch.setattr(settings, 'DATABASE_URL', RUNTIME)
     suffix = uuid4().hex[:10]
@@ -241,34 +239,57 @@ def test_admin_api_isolation_roles_csrf_and_branding(world):
 def test_rls_blocks_cross_tenant_writes_for_runtime_role(world):
     a, b = world['tenants']['a'], world['tenants']['b']
     event_b, user = uuid4(), uuid4()
+    encoding = '[' + ','.join(['0'] * 128) + ']'
     with psycopg.connect(ADMIN) as conn:
         conn.execute("INSERT INTO events (id, tenant_id, name, slug) VALUES (%s, %s, 'B', 'b-event')", (event_b, b['id']))
+        conn.execute("INSERT INTO event_faces (id, tenant_id, event_id, file_id, file_name, encoding) VALUES (%s, %s, %s, 'f', 'f.jpg', %s::vector)",
+                     (uuid4(), b['id'], event_b, encoding))
         conn.execute('INSERT INTO users (id, google_subject) VALUES (%s, %s)', (user, str(user)))
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         with tenant_session(RUNTIME, a['id']) as conn:
             conn.execute("INSERT INTO events (id, tenant_id, name, slug) VALUES (%s, %s, 'x', 'x-event')", (uuid4(), b['id']))
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        with tenant_session(RUNTIME, a['id']) as conn:
+            conn.execute("INSERT INTO event_faces (id, tenant_id, event_id, file_id, file_name, encoding) VALUES (%s, %s, %s, 'x', 'x.jpg', %s::vector)",
+                         (uuid4(), b['id'], event_b, encoding))
     with tenant_session(RUNTIME, a['id']) as conn:
         assert conn.execute("UPDATE events SET name = 'Hacked' WHERE id = %s", (event_b,)).rowcount == 0
         assert conn.execute("UPDATE tenant_branding SET palette = 'sunset' WHERE tenant_id = %s", (b['id'],)).rowcount == 0
+        assert conn.execute('DELETE FROM events WHERE id = %s', (event_b,)).rowcount == 0
+        assert conn.execute('DELETE FROM events WHERE tenant_id = %s', (b['id'],)).rowcount == 0
+        assert conn.execute('DELETE FROM event_faces WHERE tenant_id = %s', (b['id'],)).rowcount == 0
         assert conn.execute('SELECT count(*) FROM events WHERE tenant_id = %s', (b['id'],)).fetchone() == (0,)
+        assert conn.execute('SELECT count(*) FROM event_faces WHERE tenant_id = %s', (b['id'],)).fetchone() == (0,)
         assert conn.execute('SELECT count(*) FROM tenant_branding WHERE tenant_id = %s', (b['id'],)).fetchone() == (0,)
+    with psycopg.connect(RUNTIME) as conn:
+        assert conn.execute('DELETE FROM events').rowcount == 0
+        assert conn.execute('SELECT count(*) FROM events').fetchone() == (0,)
+    with psycopg.connect(ADMIN) as conn:
+        assert conn.execute("SELECT name FROM events WHERE id = %s", (event_b,)).fetchone() == ('B',)
+        assert conn.execute('SELECT count(*) FROM event_faces WHERE event_id = %s', (event_b,)).fetchone() == (1,)
+        assert conn.execute('SELECT palette FROM tenant_branding WHERE tenant_id = %s', (b['id'],)).fetchone() == ('violet',)
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         with tenant_session(RUNTIME, a['id']) as conn:
             conn.execute("INSERT INTO tenant_branding (tenant_id, palette) VALUES (%s, 'sunset') ON CONFLICT (tenant_id) DO UPDATE SET palette = 'sunset'", (b['id'],))
-    with psycopg.connect(RUNTIME) as conn:
-        assert conn.execute('SELECT count(*) FROM events').fetchone() == (0,)
+    for statement in ('TRUNCATE events CASCADE', 'TRUNCATE event_faces', 'TRUNCATE users CASCADE', 'TRUNCATE app_sessions',
+                      'TRUNCATE tenant_branding', 'DELETE FROM users', 'DELETE FROM app_sessions', 'SELECT * FROM tenant_invitations',
+                      'SELECT * FROM event_participations', 'SELECT * FROM gallery_photos', 'SELECT * FROM tenant_domains',
+                      'SELECT * FROM tenant_hostname_lookup'):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            with tenant_session(RUNTIME, a['id']) as conn:
+                conn.execute(statement)
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        with tenant_session(RUNTIME, a['id']) as conn:
+            conn.execute("UPDATE users SET password_hash = 'x' WHERE id = %s", (user,))
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         with tenant_session(RUNTIME, a['id']) as conn:
             conn.execute("INSERT INTO tenant_memberships VALUES (%s, %s, 'owner')", (a['id'], user))
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         with tenant_session(RUNTIME, a['id']) as conn:
-            conn.execute('SELECT * FROM tenant_invitations')
-    with pytest.raises(psycopg.errors.InsufficientPrivilege):
-        with tenant_session(RUNTIME, a['id']) as conn:
-            conn.execute('DELETE FROM events')
-    with pytest.raises(psycopg.errors.InsufficientPrivilege):
-        with tenant_session(RUNTIME, a['id']) as conn:
             conn.execute('INSERT INTO tenants (id, name, slug) VALUES (%s, %s, %s)', (uuid4(), 'x', 'xxx-slug'))
+    with psycopg.connect(ADMIN) as conn:
+        assert conn.execute('SELECT count(*) FROM events WHERE id = %s', (event_b,)).fetchone() == (1,)
+        assert conn.execute('SELECT count(*) FROM users WHERE id = %s', (user,)).fetchone() == (1,)
 
 
 def test_provisioning_cli_is_idempotent_validated_and_not_http(world):
@@ -301,10 +322,10 @@ def test_provisioning_cli_is_idempotent_validated_and_not_http(world):
     mutating = sorted(f'{method.upper()} {path}' for path, item in app.openapi()['paths'].items()
                       for method in item if method in ('post', 'put', 'patch', 'delete'))
     assert mutating == sorted([
-        'POST /api/v1/folders/index', 'POST /api/v1/folders/{folder_id}/search', 'POST /api/v1/scan', 'POST /api/v1/auth/google/callback',
-        'POST /api/v1/session/challenge', 'POST /api/v1/session/google', 'DELETE /api/v1/session',
-        'POST /api/v1/events/{event_id}/gallery/index', 'POST /api/v1/events/{event_id}/gallery/search',
-        'POST /api/v1/admin/events', 'PATCH /api/v1/admin/events/{event_id}', 'POST /api/v1/admin/events/{event_id}/publish',
+        'POST /api/v1/auth/google/callback', 'POST /api/v1/public/events/{event_id}/search',
+        'POST /api/v1/session/challenge', 'POST /api/v1/session/google', 'POST /api/v1/session/password', 'DELETE /api/v1/session',
+        'POST /api/v1/admin/events', 'PATCH /api/v1/admin/events/{event_id}', 'DELETE /api/v1/admin/events/{event_id}',
+        'POST /api/v1/admin/events/{event_id}/drive', 'POST /api/v1/admin/events/{event_id}/publish',
         'POST /api/v1/admin/events/{event_id}/unpublish', 'POST /api/v1/admin/events/{event_id}/close',
         'PUT /api/v1/admin/branding', 'PUT /api/v1/admin/branding/logo', 'DELETE /api/v1/admin/branding/logo'])
     assert not [p for p in app.openapi()['paths'] if any(w in p for w in ('provision', 'organizer', '/tenants', 'invitation', 'membership'))]
@@ -312,7 +333,9 @@ def test_provisioning_cli_is_idempotent_validated_and_not_http(world):
         with psycopg.connect(RUNTIME) as rt:
             role = rt.execute('SELECT current_user').fetchone()[0]
         for table, privilege in (('tenants', 'INSERT'), ('tenants', 'UPDATE'), ('tenant_domains', 'INSERT'), ('tenant_memberships', 'INSERT'),
-                                 ('tenant_memberships', 'UPDATE'), ('tenant_invitations', 'INSERT'), ('tenant_invitations', 'SELECT'), ('events', 'DELETE')):
+                                 ('tenant_memberships', 'UPDATE'), ('tenant_memberships', 'DELETE'), ('tenant_invitations', 'INSERT'),
+                                 ('tenant_invitations', 'SELECT'), ('tenants', 'DELETE'), ('tenant_domains', 'UPDATE'), ('tenant_domains', 'DELETE'),
+                                 ('users', 'DELETE'), ('events', 'TRUNCATE'), ('event_faces', 'UPDATE')):
             assert not conn.execute('SELECT has_table_privilege(%s, %s, %s)', (role, f'public.{table}', privilege)).fetchone()[0], (table, privilege)
 
 
@@ -484,19 +507,61 @@ def test_surrogate_and_invisible_names_are_rejected_not_500(world):
 def test_provision_context_is_authoritative_over_preexisting_grants(world):
     with psycopg.connect(RUNTIME) as conn:
         role = conn.execute('SELECT current_user').fetchone()[0]
-    tables = ('events', 'tenant_branding', 'tenants', 'tenant_domains', 'tenant_memberships', 'tenant_invitations')
+    ident = sql.Identifier(role)
     with psycopg.connect(ADMIN) as conn:
-        for table in tables:
-            conn.execute(sql.SQL('GRANT ALL ON public.{} TO {}').format(sql.Identifier(table), sql.Identifier(role)))
+        conn.execute(sql.SQL('GRANT ALL ON ALL TABLES IN SCHEMA public TO {}').format(ident))
+        conn.execute(sql.SQL('GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO {}').format(ident))
+        conn.execute(sql.SQL('GRANT ALL ON ALL ROUTINES IN SCHEMA public TO {}').format(ident))
+        conn.execute(sql.SQL('GRANT ALL ON SCHEMA public TO {}').format(ident))
+        assert conn.execute("SELECT has_table_privilege(%s, 'public.gallery_photos', 'TRUNCATE')", (role,)).fetchone()[0]
+    provision_runtime(ADMIN, role)
     provision_runtime(ADMIN, role)
     with psycopg.connect(ADMIN) as conn:
-        granted = {(t, p) for t in tables for p in ('SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER')
-                   if conn.execute('SELECT has_table_privilege(%s, %s, %s)', (role, f'public.{t}', p)).fetchone()[0]}
-        columns = {(t, c, k) for t, c in (('events', 'name'), ('events', 'tenant_id'), ('tenant_branding', 'logo_png'), ('tenant_branding', 'logo_url'))
-                   for k in ('INSERT', 'UPDATE')
-                   if conn.execute('SELECT has_column_privilege(%s, %s, %s, %s)', (role, f'public.{t}', c, k)).fetchone()[0]}
-    assert granted == {('events', 'SELECT'), ('tenant_branding', 'SELECT'), ('tenants', 'SELECT'), ('tenant_memberships', 'SELECT')}
-    assert columns == {('events', 'name', 'UPDATE'), ('tenant_branding', 'logo_png', 'INSERT'), ('tenant_branding', 'logo_png', 'UPDATE')} | {('events', 'name', 'INSERT'), ('events', 'tenant_id', 'INSERT')}
+        granted = set(conn.execute(
+            """SELECT c.relname, p.privilege FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+               CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) p(privilege)
+               WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND has_table_privilege(%s, c.oid, p.privilege)""",
+            (role,)).fetchall())
+        columns = {}
+        for table, column, privilege in conn.execute(
+            """SELECT c.relname, a.attname, p.privilege FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+               JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+               CROSS JOIN (VALUES ('INSERT'), ('UPDATE')) p(privilege)
+               WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+                 AND has_column_privilege(%s, c.oid, a.attnum, p.privilege) AND NOT has_table_privilege(%s, c.oid, p.privilege)""",
+            (role, role)).fetchall():
+            columns.setdefault((table, privilege), set()).add(column)
+        sequences = conn.execute(
+            """SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+               WHERE n.nspname = 'public' AND c.relkind = 'S'
+                 AND (has_sequence_privilege(%s, c.oid, 'USAGE') OR has_sequence_privilege(%s, c.oid, 'UPDATE'))""",
+            (role, role)).fetchall()
+        functions = {name: conn.execute('SELECT has_function_privilege(%s, %s, %s)', (role, name, 'EXECUTE')).fetchone()[0] for name in (
+            'public.current_tenant_id()', 'public.lookup_tenant_hostname(text)', 'public.claim_tenant_invitations(uuid, uuid)',
+            'public.list_public_hub_clients()', 'public.gallery_pending_jobs()', 'public.sync_tenant_hostname_lookup()')}
+        schema = (conn.execute("SELECT has_schema_privilege(%s, 'public', 'USAGE')", (role,)).fetchone()[0],
+                  conn.execute("SELECT has_schema_privilege(%s, 'public', 'CREATE')", (role,)).fetchone()[0])
+    assert granted == {
+        ('tenants', 'SELECT'), ('tenant_memberships', 'SELECT'), ('tenant_branding', 'SELECT'),
+        ('events', 'SELECT'), ('events', 'DELETE'), ('event_faces', 'SELECT'), ('event_faces', 'DELETE'),
+        ('users', 'SELECT'), ('login_challenges', 'SELECT'), ('login_challenges', 'DELETE'), ('app_sessions', 'SELECT')}
+    assert columns == {
+        ('events', 'INSERT'): {'id', 'tenant_id', 'name', 'slug', 'description'},
+        ('events', 'UPDATE'): {'name', 'slug', 'description', 'status', 'updated_at', 'drive_folder_id', 'drive_access_token',
+                               'photo_count', 'faces_count', 'index_status', 'indexed_at'},
+        ('tenant_branding', 'INSERT'): {'tenant_id', 'palette', 'colors', 'logo_png', 'tagline', 'instagram_url'},
+        ('tenant_branding', 'UPDATE'): {'palette', 'colors', 'logo_png', 'theme_version', 'tagline', 'instagram_url'},
+        ('event_faces', 'INSERT'): {'id', 'tenant_id', 'event_id', 'file_id', 'file_name', 'download_url', 'thumbnail_url', 'encoding'},
+        ('users', 'INSERT'): {'id', 'google_subject', 'email', 'display_name'},
+        ('users', 'UPDATE'): {'google_subject', 'email', 'display_name'},
+        ('login_challenges', 'INSERT'): {'tenant_id', 'hostname', 'nonce_hash', 'expires_at'},
+        ('app_sessions', 'INSERT'): {'token_hash', 'tenant_id', 'hostname', 'user_id', 'csrf_hash', 'expires_at'},
+        ('app_sessions', 'UPDATE'): {'revoked_at'}}
+    assert sequences == []
+    assert functions == {'public.current_tenant_id()': True, 'public.lookup_tenant_hostname(text)': True,
+                         'public.claim_tenant_invitations(uuid, uuid)': True, 'public.list_public_hub_clients()': True,
+                         'public.gallery_pending_jobs()': False, 'public.sync_tenant_hostname_lookup()': False}
+    assert schema == (True, False)
 
 
 def test_logo_etag_accepts_weak_validators(world):

@@ -70,9 +70,19 @@ This document is the authoritative record of business rules, architectural decis
 - **Rendering:** A tenant whose `palette` equals its `theme_key` keeps the hand-tuned preset (Siqui, AnyClub, Apogee look unchanged). Any other palette overrides every color token while layout, copy, and motifs stay tied to `theme_key`; the hero "suas fotos" squiggle uses `accent` (thick stroke) + `primary` (thin stroke), and particles/footer waves use the derived `motifPalette`. The resolved canvas is cached per hostname (`fm_canvas:<host>` in `localStorage`) so `index.html` pre-paints custom backgrounds without a flash, and Hub transition veils use each client's resolved canvas.
 
 ### ADR-006: Continuous Integration & Versioned Pre-Push Quality Gate
-- **Decision:** Enforce automated test verification at two layers using shared modular scripts in `scripts/ci/`:
-  1. **Local Push Lock (`.githooks/pre-push`):** Activated via `core.hooksPath=.githooks` (`scripts/ci/install-git-hooks.sh`, root `npm install` `prepare`, or `make install-hooks`). Blocks `git push` whenever `scripts/ci/run-test-pipeline.sh` (`apps/backend` `pytest` + `apps/frontend` `npm test && npm run build`) fails. Remote ref deletion-only pushes skip the suite.
-  2. **GitHub Actions CI (`.github/workflows/ci.yml`):** Runs on every branch push and pull request targeting `main`, executing `frontend` (`Frontend Tests & Build`), `backend` (`Backend Tests` with ephemeral `pgvector/pgvector:pg16` + `redis:7-alpine` services and non-privileged `app_runtime` role provisioned by `scripts/ci/prepare-test-db.py`), and `ci-gate` (`CI Pipeline`) for Branch Protection enforcement.
+- **Decision:** Every pull request and every push to `main` must pass the same checks, defined once in `scripts/ci/` and run by both GitHub Actions and a local pre-push hook. Branch protection on `main` requires only the aggregate `CI Pipeline` check.
+- **GitHub Actions (`.github/workflows/ci.yml`):** `dorny/paths-filter` skips frontend or backend jobs a PR does not touch (pushes to `main` run everything); outdated PR runs are cancelled.
+  1. `Governance (comments & READMEs)`: zero comments/docstrings in `.py`, `.sql`, `.css` (`check_no_comments.py`, tokenizer-based) and `.ts`, `.tsx`, `.mjs` (`check-no-comments.mjs`, TypeScript parser; `/// <reference>` directives allowed), plus a `README.md` in every source directory (`check_readmes.py`).
+  2. `Frontend (lint, types, tests, build)`: ESLint flat config (`typescript-eslint`, `react-hooks`, `react-refresh`, `--max-warnings 0`), `tsc -b`, `node --test`, `vite build`.
+  3. `Backend lint (ruff)`: root `ruff.toml` (`E`, `F`, `I`, `B`, `UP`, Python 3.11, line length 120) with `ruff check` and `ruff format --check`.
+  4. `Migrations & RLS`: applies every migration and `provision_context` twice on an empty `pgvector/pgvector:pg16` database, requires a non-`SUPERUSER`/`BYPASSRLS` runtime role, and fails if any table with `tenant_id` (or `tenants`) is reachable by that role without FORCE ROW LEVEL SECURITY.
+  5. `Backend tests (pytest + Postgres/RLS)`: full `pytest` against `pgvector/pgvector:pg16` + `redis:7-alpine` with the admin/runtime role pair; `REQUIRE_DB_TESTS=1` turns any skipped `tests/db` test into a failure, then `pip-audit` (only the documented `setuptools==69.5.1` build-pin advisories are ignored, because `face_recognition_models` still needs `pkg_resources`).
+  6. `Security (secrets & npm audit)`: `gitleaks` over the pushed/PR commits and `npm audit --audit-level=high`.
+  7. `Backend Docker image`: builds `apps/backend/Dockerfile` (no push, GitHub Actions layer cache) when the image inputs change.
+  8. `CI Pipeline` (`ci-gate`): fails if any job failed or was cancelled; skipped jobs count as success.
+- **CodeQL (`.github/workflows/codeql.yml`):** `security-extended` analysis for Python, JavaScript/TypeScript and Actions on PRs, pushes to `main` and weekly.
+- **Dependabot (`.github/dependabot.yml`):** weekly grouped minor/patch updates for pip, npm and GitHub Actions; monthly for the Docker base image.
+- **Local Push Lock (`.githooks/pre-push`):** activated via `core.hooksPath=.githooks` (`scripts/ci/install-git-hooks.sh`, root `npm install` `prepare`, `make install-hooks`, or `make install`). Runs `scripts/ci/run-test-pipeline.sh` (governance, ruff, `pytest`, frontend checks); deletion-only pushes skip it and `SKIP_PRE_PUSH=1` bypasses it locally (CI still enforces everything).
 
 ---
 

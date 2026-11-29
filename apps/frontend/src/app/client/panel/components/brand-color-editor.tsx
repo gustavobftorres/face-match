@@ -62,7 +62,7 @@ export function BrandColorEditor({
             <span>{suggesting ? "Analisando logo..." : "Sugerir pela logo"}</span>
           </button>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {Object.entries(palettes).map(([key, value]) => (
             <label
               key={key}
@@ -86,7 +86,7 @@ export function BrandColorEditor({
                   />
                 ))}
               </span>
-              <span className="capitalize truncate">{key === theme.key ? `${key} (original)` : key}</span>
+              <span className="capitalize truncate">{key === theme.key ? `${key} · original` : key}</span>
             </label>
           ))}
           <div

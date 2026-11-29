@@ -1,7 +1,7 @@
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowUpRight } from "lucide-react";
 import { HubClient } from "@/lib/tenant-api";
-import { resolveThemeByKey } from "@/themes/registry";
+import { resolveClientTheme } from "@/themes/registry";
 import { ClientLogo } from "@/themes/brand-marks";
 import { navigateWithTransition, prefetchOrigin } from "@/components/layout/domain-transition";
 import { springs, staggerContainer, staggerItem } from "@/lib/animations";
@@ -40,7 +40,7 @@ export function ClientShowcaseGrid({
       className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5"
     >
       {clients.map((client) => {
-        const theme = resolveThemeByKey(client.theme_key);
+        const theme = resolveClientTheme(client);
         const totalPhotos = client.recent_events.reduce((acc, ev) => acc + (ev.photo_count || 0), 0);
         const statusLine =
           client.published_event_count > 0

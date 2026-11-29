@@ -32,3 +32,6 @@ Disk-backed async thumbnail cache and connection-pooled Drive image fetcher:
 
 ### `branding.py`
 Predefined WCAG-AA-verified tenant palettes (`violet`, `ocean`, `forest`, `sunset`, `graphite`, `siqui`, `anyclub`, `apogee`), `THEME_KEYS`, `logo_token`, and `process_logo` (metadata-free bounded raster PNG re-encoder).
+
+### `brand_palette.py`
+Custom tenant colors: `normalize_colors` (exact six keys, lowercase `#rrggbb`, text contrast ≥ 4.5:1 on `background` and `surface`, raises `InvalidColors`) and `suggest_palette` (hue-bucketed extraction of the logo's saturated colors; picks the most saturated readable hue as `primary`, the most vivid other hue as `accent`, the darkest remaining as `secondary`, darkens buttons until white text reaches 4.5:1, and tints `background`/`text` from the primary hue; monochrome logos fall back to a neutral palette).

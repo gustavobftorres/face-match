@@ -15,6 +15,10 @@
         var bg = "#fcf9f2";
         if (sub === "anyclub") bg = "#faf6f0";
         else if (sub === "apogee") bg = "#f5f2eb";
+        try {
+          var stored = window.localStorage.getItem("fm_canvas:" + host);
+          if (stored && /^#[0-9a-f]{6}$/i.test(stored)) bg = stored;
+        } catch (error) {}
         document.documentElement.style.backgroundColor = bg;
         var meta = document.querySelector('meta[name="theme-color"]');
         if (meta) meta.setAttribute("content", bg);

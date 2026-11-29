@@ -1,9 +1,9 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { Instagram, Lock } from "lucide-react";
 import { Tenant } from "@/lib/tenant-api";
-import { inferClientSlugFromHost, resolveHubUrl } from "@/lib/host";
+import { inferClientSlugFromHost, rememberCanvasColor, resolveHubUrl } from "@/lib/host";
 import { ClientFooterBand, ClientLogo, FaceMatchMark } from "@/themes/brand-marks";
 import { navigateWithTransition, prefetchOrigin } from "@/components/layout/domain-transition";
 import { ClientThemeConfig } from "@/themes/types";
@@ -20,6 +20,12 @@ export function ClientShell({ tenant, theme, children }: ClientShellProps) {
   const isPanel = location.pathname.startsWith("/painel") || location.pathname.startsWith("/manage");
   const hubUrl = tenant?.hub_url || resolveHubUrl();
   const inferredSlug = tenant?.slug || inferClientSlugFromHost() || theme.key;
+
+  useEffect(() => {
+    if (tenant) {
+      rememberCanvasColor(theme.canvasBg);
+    }
+  }, [tenant, theme.canvasBg]);
 
   return (
     <motion.div
@@ -101,7 +107,7 @@ export function ClientShell({ tenant, theme, children }: ClientShellProps) {
       <main className="flex-1 w-full pb-16">{children}</main>
 
       <footer className="mt-14 sm:mt-20">
-        <ClientFooterBand themeKey={theme.key} footerLine={theme.footerLine} />
+        <ClientFooterBand theme={theme} />
       </footer>
     </motion.div>
   );

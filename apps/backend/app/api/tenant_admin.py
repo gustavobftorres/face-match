@@ -20,6 +20,7 @@ from app.api.app_session import authenticated, require_csrf
 from app.api.tenant_context import tenant_id_for_host
 from app.core.config import settings
 from app.db.session import tenant_session
+from app.services.brand_palette import CUSTOM_PALETTE, InvalidColors, normalize_colors, suggest_palette
 from app.services.branding import MAX_LOGO_UPLOAD_BYTES, PALETTES, InvalidLogo, logo_token, process_logo
 from app.services.drive_service import extract_folder_id, list_drive_files, list_public_drive_folder
 from app.services.event_face_store import event_face_store
@@ -341,6 +342,7 @@ def read_branding(conn, tid):
 class BrandingUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     palette: Optional[str] = Field(default=None, min_length=1, max_length=32)
+    colors: Optional[dict[str, str]] = None
     tagline: Optional[str] = Field(default=None, max_length=240)
     instagram_url: Optional[str] = Field(default=None, max_length=255)
 
@@ -375,10 +377,18 @@ def update_branding(body: BrandingUpdate, request: Request, response: Response, 
     if not changes:
         raise HTTPException(422, "Nothing to update")
     colors = None
+    if "palette" in changes and "colors" in changes:
+        raise HTTPException(422, "Send either palette or colors, not both")
     if "palette" in changes:
         colors = PALETTES.get(changes["palette"])
         if colors is None:
             raise HTTPException(422, "Unknown palette")
+    if "colors" in changes:
+        try:
+            colors = normalize_colors(changes["colors"])
+        except InvalidColors as error:
+            raise HTTPException(422, str(error))
+        changes["palette"] = CUSTOM_PALETTE
     with admin_session(auth) as (conn, tid, _role):
         current = read_branding(conn, tid)
         next_palette = changes.get("palette", current[0])
@@ -399,6 +409,16 @@ def update_branding(body: BrandingUpdate, request: Request, response: Response, 
         row = read_branding(conn, tid)
     response.headers.update(NO_STORE)
     return branding_json(row, tid)
+
+
+@router.get("/branding/palette-suggestion")
+def palette_suggestion(response: Response, auth=Depends(authenticated)):
+    with admin_session(auth) as (conn, tid, _role):
+        row = conn.execute("SELECT logo_png FROM tenant_branding WHERE tenant_id = %s", (tid,)).fetchone()
+    if not row or row[0] is None:
+        raise HTTPException(404, "Upload a logo first")
+    response.headers.update(NO_STORE)
+    return {"colors": suggest_palette(bytes(row[0]))}
 
 
 @router.put("/branding/logo")

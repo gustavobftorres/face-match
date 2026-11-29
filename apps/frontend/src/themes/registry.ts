@@ -1,5 +1,14 @@
 import { ClientThemeKey, Tenant } from "@/lib/tenant-api";
 import { ClientThemeConfig } from "./types";
+import {
+  BrandColors,
+  contrastRatio,
+  darken,
+  deriveMotifPalette,
+  isCompleteBrandColors,
+  mixColors,
+  withAlpha,
+} from "@/lib/brand-colors";
 
 export const CLIENT_THEMES: Record<ClientThemeKey, ClientThemeConfig> = {
   siqui: {
@@ -17,6 +26,7 @@ export const CLIENT_THEMES: Record<ClientThemeKey, ClientThemeConfig> = {
     accent: "#F7B519",
     accentSoft: "#FDECE5",
     dotPalette: ["#E6511A", "#F7B519", "#BA78D3", "#82C5B6", "#F383AA"],
+    motifPalette: ["#F7B519", "#F383AA", "#BA78D3", "#E6511A", "#6D238E", "#82C5B6"],
     cardRadiusClass: "rounded-[28px] sm:rounded-[32px]",
     buttonRadiusClass: "rounded-full",
     eyebrowText: "SIQUI · FLORIANÓPOLIS",
@@ -43,6 +53,7 @@ export const CLIENT_THEMES: Record<ClientThemeKey, ClientThemeConfig> = {
     accent: "#FF6F4A",
     accentSoft: "#FDE8F0",
     dotPalette: ["#C61F61", "#FF6F4A", "#F5B700", "#0284C7", "#EC4899"],
+    motifPalette: ["#FFD23F", "#FF6F4A", "#E59A00", "#C61F61", "#9D174D", "#FF3B8B"],
     cardRadiusClass: "rounded-[28px]",
     buttonRadiusClass: "rounded-full",
     eyebrowText: "ANYCLUB · FLORIPA",
@@ -69,6 +80,7 @@ export const CLIENT_THEMES: Record<ClientThemeKey, ClientThemeConfig> = {
     accent: "#0057FF",
     accentSoft: "#E6EEFF",
     dotPalette: ["#0057FF", "#0B1020", "#3B82F6", "#64748B", "#0284C7"],
+    motifPalette: ["#0057FF", "#3B82F6", "#64748B", "#0047D1", "#0B1020", "#0284C7"],
     cardRadiusClass: "rounded-2xl",
     buttonRadiusClass: "rounded-xl",
     eyebrowText: "APOGEE · COMMUNITY",
@@ -95,6 +107,7 @@ export const CLIENT_THEMES: Record<ClientThemeKey, ClientThemeConfig> = {
     accent: "#14B8A6",
     accentSoft: "#E6F7F5",
     dotPalette: ["#0D9488", "#0F1115", "#2563EB", "#64748B"],
+    motifPalette: ["#14B8A6", "#5EEAD4", "#94A3B8", "#0D9488", "#0F1115", "#2563EB"],
     cardRadiusClass: "rounded-2xl",
     buttonRadiusClass: "rounded-full",
     eyebrowText: "GALERIA DE EVENTOS",
@@ -115,27 +128,50 @@ export function resolveThemeByKey(key?: string | null): ClientThemeConfig {
   return CLIENT_THEMES.custom;
 }
 
-export function resolveClientTheme(tenant: Tenant | null): ClientThemeConfig {
+export function applyBrandColors(base: ClientThemeConfig, colors: BrandColors): ClientThemeConfig {
+  const labelCandidates = ["#FFFFFF", colors.text, "#111111"];
+  const primaryText = labelCandidates.reduce((best, candidate) =>
+    contrastRatio(candidate, colors.primary) > contrastRatio(best, colors.primary) ? candidate : best
+  );
+  return {
+    ...base,
+    canvasBg: colors.background,
+    surfaceBg: colors.surface,
+    surfaceMutedBg: mixColors(colors.background, colors.text, 0.05),
+    ink: colors.text,
+    inkMuted: mixColors(colors.text, colors.background, 0.36),
+    border: withAlpha(colors.text, 0.1),
+    primary: colors.primary,
+    primaryHover: darken(colors.primary, 0.14),
+    primaryText,
+    secondary: colors.secondary,
+    accent: colors.accent,
+    accentSoft: mixColors(colors.primary, colors.background, 0.88),
+    dotPalette: [colors.primary, colors.accent, colors.secondary, mixColors(colors.primary, colors.accent, 0.5)],
+    motifPalette: deriveMotifPalette(colors),
+  };
+}
+
+export type BrandedClient = Pick<Tenant, "theme_key" | "slug" | "branding" | "tagline">;
+
+export function usesCustomBrandColors(tenant: BrandedClient): boolean {
+  const base = resolveThemeByKey(tenant.theme_key || tenant.slug);
+  const palette = tenant.branding?.palette;
+  if (!isCompleteBrandColors(tenant.branding?.colors)) {
+    return false;
+  }
+  return base.key === "custom" || (!!palette && palette !== base.key);
+}
+
+export function resolveClientTheme(tenant: BrandedClient | null): ClientThemeConfig {
   if (!tenant) {
     return CLIENT_THEMES.custom;
   }
   const base = resolveThemeByKey(tenant.theme_key || tenant.slug);
-  const colors = tenant.branding?.colors || {};
-  if (base.key !== "custom") {
-    return {
-      ...base,
-      defaultTagline: tenant.tagline || base.defaultTagline,
-    };
+  const withTagline = { ...base, defaultTagline: tenant.tagline || base.defaultTagline };
+  const colors = tenant.branding?.colors;
+  if (usesCustomBrandColors(tenant) && isCompleteBrandColors(colors)) {
+    return applyBrandColors(withTagline, colors);
   }
-  return {
-    ...base,
-    canvasBg: colors.background || base.canvasBg,
-    surfaceBg: colors.surface || base.surfaceBg,
-    ink: colors.text || base.ink,
-    primary: colors.primary || base.primary,
-    primaryHover: colors.secondary || base.primaryHover,
-    secondary: colors.secondary || base.secondary,
-    accent: colors.accent || base.accent,
-    defaultTagline: tenant.tagline || base.defaultTagline,
-  };
+  return withTagline;
 }

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ClientThemeKey } from "@/lib/tenant-api";
 import { getClientStaticLogoPath } from "@/lib/host";
+import { ClientThemeConfig } from "@/themes/types";
 import { DaisyMark, WaveHorizon } from "@/components/theme/theme-motifs";
 
 export function FaceMatchMark({ size = 28, className = "" }: { size?: number; className?: string }) {
@@ -86,7 +87,9 @@ export function ClientBrandMark({
   return <FaceMatchMark size={size} className={className} />;
 }
 
-export function AnyClubHorizon({ className = "" }: { className?: string }) {
+const ANYCLUB_HORIZON_COLORS = ["#FFD23F", "#FF6F4A", "#C61F61"];
+
+export function AnyClubHorizon({ className = "", colors = ANYCLUB_HORIZON_COLORS }: { className?: string; colors?: string[] }) {
   return (
     <div className={`relative w-full overflow-hidden select-none pointer-events-none ${className}`}>
       <svg
@@ -96,19 +99,22 @@ export function AnyClubHorizon({ className = "" }: { className?: string }) {
         className="w-full h-12 sm:h-16 md:h-20 block"
         preserveAspectRatio="none"
       >
-        <path d="M0 58C260 22 520 94 840 48C1120 10 1300 66 1440 38V110H0V58Z" fill="#FFD23F" />
-        <path d="M0 74C280 42 560 98 900 64C1160 38 1320 78 1440 56V110H0V74Z" fill="#FF6F4A" />
-        <path d="M0 90C320 68 640 104 980 80C1200 64 1340 92 1440 76V110H0V90Z" fill="#C61F61" />
+        <path d="M0 58C260 22 520 94 840 48C1120 10 1300 66 1440 38V110H0V58Z" fill={colors[0]} />
+        <path d="M0 74C280 42 560 98 900 64C1160 38 1320 78 1440 56V110H0V74Z" fill={colors[1]} />
+        <path d="M0 90C320 68 640 104 980 80C1200 64 1340 92 1440 76V110H0V90Z" fill={colors[2]} />
       </svg>
     </div>
   );
 }
 
-export function ApogeeFooterRule({ className = "" }: { className?: string }) {
+export function ApogeeFooterRule({ className = "", theme }: { className?: string; theme: ClientThemeConfig }) {
   return (
-    <div className={`w-full border-t border-[#0B1020]/10 ${className}`}>
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 py-6 flex items-center justify-between text-xs font-mono text-[#4B5568]">
-        <span className="flex items-center gap-2 text-[#0B1020] font-medium">
+    <div className={`w-full border-t ${className}`} style={{ borderColor: theme.border }}>
+      <div
+        className="mx-auto max-w-6xl px-4 sm:px-6 py-6 flex items-center justify-between text-xs font-mono"
+        style={{ color: theme.inkMuted }}
+      >
+        <span className="flex items-center gap-2 font-medium" style={{ color: theme.ink }}>
           <ClientLogo slug="apogee" size={20} />
           APOGEE
         </span>
@@ -118,19 +124,23 @@ export function ApogeeFooterRule({ className = "" }: { className?: string }) {
   );
 }
 
-export function ClientFooterBand({ themeKey, footerLine }: { themeKey: ClientThemeKey; footerLine: string }) {
-  if (themeKey === "siqui") {
-    return <WaveHorizon />;
+export function ClientFooterBand({ theme }: { theme: ClientThemeConfig }) {
+  const motif = theme.motifPalette;
+  if (theme.key === "siqui") {
+    return <WaveHorizon colors={motif.slice(0, 5)} />;
   }
-  if (themeKey === "anyclub") {
-    return <AnyClubHorizon />;
+  if (theme.key === "anyclub") {
+    return <AnyClubHorizon colors={[motif[0], motif[1], motif[3]]} />;
   }
-  if (themeKey === "apogee") {
-    return <ApogeeFooterRule />;
+  if (theme.key === "apogee") {
+    return <ApogeeFooterRule theme={theme} />;
   }
   return (
-    <div className="w-full border-t border-[#211E1D]/10 py-6 text-center text-xs text-[#6E675F]">
-      {footerLine}
+    <div
+      className="w-full border-t py-6 text-center text-xs"
+      style={{ borderColor: theme.border, color: theme.inkMuted }}
+    >
+      {theme.footerLine}
     </div>
   );
 }

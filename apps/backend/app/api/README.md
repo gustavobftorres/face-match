@@ -21,7 +21,8 @@ This module exposes HTTP endpoints for the Face Match Business Hub, tenant-scope
 - `tenant_admin.py` (authenticated `owner`/`admin` session + `Origin` + `X-CSRF-Token`):
   - `GET /api/v1/admin/access`, `GET/POST /api/v1/admin/events`, `GET/PATCH/DELETE /api/v1/admin/events/{id}`, `POST /api/v1/admin/events/{id}/publish|unpublish|close`.
   - `POST /api/v1/admin/events/{id}/drive`: Lists a public or OAuth Google Drive folder, resets `event_faces`, and queues background `events.index_drive_file` Celery tasks.
-  - `GET/PUT /api/v1/admin/branding`, `PUT/DELETE /api/v1/admin/branding/logo`.
+  - `GET/PUT /api/v1/admin/branding`, `PUT/DELETE /api/v1/admin/branding/logo`. `PUT` accepts either a preset `palette` key or a full custom `colors` object (`primary`, `secondary`, `accent`, `background`, `surface`, `text` as `#rrggbb`, text contrast ≥ 4.5:1 against `background` and `surface`), never both; custom colors are stored with `palette = custom`.
+  - `GET /api/v1/admin/branding/palette-suggestion`: Returns a readable palette derived from the tenant's stored logo (`404` without a logo).
   - `GET /api/v1/tenant/logo/{token}.png`: Public immutable logo endpoint scoped by `Host`.
 - `auth.py`:
   - `GET /api/v1/auth/google/url` & `POST /api/v1/auth/google/callback`: Optional Google Drive OAuth helper for indexing private Drive folders from the client control panel.

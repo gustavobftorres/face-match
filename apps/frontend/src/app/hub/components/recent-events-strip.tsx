@@ -1,6 +1,6 @@
 import { ArrowUpRight } from "lucide-react";
 import { HubClient, HubEventSummary } from "@/lib/tenant-api";
-import { resolveThemeByKey } from "@/themes/registry";
+import { resolveClientTheme } from "@/themes/registry";
 import { ClientLogo } from "@/themes/brand-marks";
 import { navigateWithTransition, prefetchOrigin } from "@/components/layout/domain-transition";
 
@@ -26,7 +26,7 @@ export function RecentEventsStrip({ clients }: { clients: HubClient[] }) {
 
       <div className="flex flex-wrap items-center justify-center gap-2.5">
         {rows.map(({ client, event }) => {
-          const theme = resolveThemeByKey(client.theme_key);
+          const theme = resolveClientTheme(client);
           return (
             <a
               key={`${client.id}-${event.id}`}

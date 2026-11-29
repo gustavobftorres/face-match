@@ -108,3 +108,15 @@ All provisioning commands run out-of-band with the privileged owner URL (`DATABA
    - Any new business rule, access policy, tenant/theme addition, or architectural decision MUST be recorded in this `AGENTS.md`.
 3. **No Hardcoded Secrets or URLs:** Credentials, DB URLs, base domains, hub hosts, and cookie flags MUST come from environment variables (`.env` / `.env.local`).
 4. **Tests Before Completion:** Every change to RLS, auth, public search, or frontend APIs must pass backend `pytest` and frontend `npm test && npm run build`.
+
+---
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in GitHub Issues (`gustavobftorres/face-match`) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context: root `GLOSSARY.md` plus ADRs in section 2 of this `AGENTS.md`. See `docs/agents/domain.md`.

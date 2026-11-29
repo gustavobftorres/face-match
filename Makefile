@@ -27,14 +27,15 @@ install-frontend:
 
 dev:
 	brew services start redis 2>/dev/null || true
-	cd $(BACKEND_DIR) && source venv/bin/activate && \
-		celery -A app.core.celery_app worker --loglevel=info -c 2 > /tmp/face-match-celery.log 2>&1 & \
-		uvicorn app.main:app --host 0.0.0.0 --port 8000 > /tmp/face-match-backend.log 2>&1 &
+	cd $(BACKEND_DIR) && venv/bin/celery -A app.core.celery_app worker --loglevel=info -c 2 > /tmp/face-match-celery.log 2>&1 &
+	cd $(BACKEND_DIR) && venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 > /tmp/face-match-backend.log 2>&1 &
 	cd $(FRONTEND_DIR) && npm run dev
 
 stop:
-	-kill $$(lsof -ti:8000) 2>/dev/null
-	-kill $$(lsof -ti:3000) 2>/dev/null
-	-pkill -f "celery.*app.core.celery_app" 2>/dev/null
+	@for port in 8000 3000; do \
+		pids=$$(lsof -ti tcp:$$port -sTCP:LISTEN); \
+		[ -z "$$pids" ] || kill $$pids 2>/dev/null || true; \
+	done
+	pkill -f "[c]elery.*app.core.celery_app" 2>/dev/null || true
 	brew services stop redis 2>/dev/null || true
 	@echo "All services stopped."

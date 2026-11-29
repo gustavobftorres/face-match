@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+zero="0000000000000000000000000000000000000000"
+only_deletions=true
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+  if [ "$local_sha" != "$zero" ]; then
+    only_deletions=false
+  fi
+done
+
+if [ "$only_deletions" = true ]; then
+  exit 0
+fi
+
+if [ "${SKIP_PRE_PUSH:-}" = "1" ]; then
+  echo "pre-push: SKIP_PRE_PUSH=1, skipping local checks (CI still enforces them)."
+  exit 0
+fi
+
+exec "$(git rev-parse --show-toplevel)/scripts/ci/run-test-pipeline.sh"

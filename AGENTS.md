@@ -42,6 +42,7 @@ This document is the authoritative record of business rules, architectural decis
 ### ADR-002: PostgreSQL `FORCE ROW LEVEL SECURITY` + Non-Privileged Runtime Role
 - **Decision:** Every tenant-owned table (`tenants`, `tenant_domains`, `tenant_branding`, `tenant_memberships`, `tenant_invitations`, `login_challenges`, `app_sessions`, `events`, `event_participations`, `event_faces`, and the retired `gallery_*` tables) enforces `FORCE ROW LEVEL SECURITY` keyed on transaction-local `app.tenant_id` (`tenant_session(url, tenant_id)`).
 - **Least Privilege:** Application runtime connections MUST use a dedicated role without `SUPERUSER` or `BYPASSRLS` (`app_runtime`), provisioned exclusively via `python -m app.db.provision_context <runtime-role>`, which is authoritative: it revokes every direct privilege the role holds in schema `public` (tables, columns, sequences, routines, schema) and re-grants only the column-scoped privileges the application code uses (never TRUNCATE; none on `tenant_domains`, `tenant_invitations`, `event_participations` or `gallery_*`; the full list lives in `apps/backend/app/db/README.md`). Cross-tenant public discovery on the root Hub runs solely through the narrowly scoped `SECURITY DEFINER` function `public.list_public_hub_clients()`.
+- **Startup Enforcement:** The API (FastAPI lifespan in `app/main.py`) and the Celery worker (`worker_init` signal in `app/core/celery_app.py`) call `assert_safe_runtime_role(settings.DATABASE_URL)` (`app/db/runtime_role.py`) and refuse to start when `DATABASE_URL` is empty, unreachable (10 s `connect_timeout` unless the URL sets one), or connects as a role that: has `SUPERUSER`, `BYPASSRLS` or `CREATEROLE`; is a member (direct, inherited or `NOINHERIT`, via `pg_has_role(..., 'MEMBER')`) of any `SUPERUSER`/`BYPASSRLS` role or of the predefined roles `pg_read_all_data`, `pg_write_all_data`, `pg_execute_server_program`, `pg_write_server_files`, `pg_read_server_files`; or is (or is a member of) the owner of the current database, of schema `public` (owned by `pg_database_owner` on PostgreSQL 15+, i.e. the database owner), or of any table in schema `public`. There is no override flag; the migration owner URL belongs only in `DATABASE_ADMIN_URL` / out-of-band CLI commands.
 
 ### ADR-003: `pgvector` Event Face Storage (`event_faces`) + Drive Image Proxy Cache
 - **Decision:** Replace `bytea`-in-Postgres gallery storage (`gallery_photos`, previously capped at 30 photos) for production event galleries with `public.event_faces` storing 128-D `vector(128)` embeddings under tenant RLS with `pgvector` / `lakebase_ann` indexing, paired with disk-cached `thumb`/`preview` variants and streamed `full` downloads from Google Drive (`GET /api/v1/public/events/{event_id}/images/{file_id}`).
@@ -84,11 +85,17 @@ All provisioning commands run out-of-band with the privileged owner URL (`DATABA
    ```bash
    cd apps/backend && DATABASE_URL=<owner-url> venv/bin/python -m app.db.migrate
    ```
-2. **Grant least-privilege runtime permissions:**
+2. **Create the runtime login role (once per database cluster), connected as the owner via SQL:**
+   ```sql
+   CREATE ROLE app_runtime LOGIN PASSWORD '<strong-password>' NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB;
+   ```
+   Do not make it the owner of the database, schema `public` or any table, and do not grant it `CREATEROLE` or membership in the owner, any `SUPERUSER`/`BYPASSRLS` role, or `pg_read_all_data` / `pg_write_all_data` / `pg_*_server_*` predefined roles. On managed providers (e.g. Neon), roles created through the provider console are typically members of a privileged provider role and will be rejected at startup; create the role with SQL instead.
+3. **Grant least-privilege runtime permissions:**
    ```bash
    cd apps/backend && DATABASE_URL=<owner-url> venv/bin/python -m app.db.provision_context app_runtime
    ```
-3. **Provision a new client (Google invite and/or initial email+password):**
+4. **Point the application at the runtime role:** set `DATABASE_URL=postgresql://app_runtime:<strong-password>@<host>/<db>` in `.env` / `.env.local` (API and Celery worker), and keep the owner URL only in `DATABASE_ADMIN_URL` for migrations and provisioning. The API and the worker verify the role at startup and refuse to start with the owner URL or any other privileged role (ADR-002).
+5. **Provision a new client (Google invite and/or initial email+password):**
    ```bash
    cd apps/backend && DATABASE_URL=<owner-url> venv/bin/python -m app.db.provision_tenant \
      --name "Client Name" \
@@ -100,7 +107,7 @@ All provisioning commands run out-of-band with the privileged owner URL (`DATABA
      --tagline "Short brand tagline" \
      --instagram-url "https://www.instagram.com/client/"
    ```
-4. **Seed initial clients (Siqui, AnyClub, Apogee) and migrate Siqui's existing Drive album:**
+6. **Seed initial clients (Siqui, AnyClub, Apogee) and migrate Siqui's existing Drive album:**
    ```bash
    cd apps/backend && DATABASE_URL=<owner-url> venv/bin/python -m scripts.seed_initial_clients
    ```

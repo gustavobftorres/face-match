@@ -25,7 +25,7 @@ High-performance, concurrent backend service for scanning Google Drive folders a
    pip install -r requirements.txt
    ```
 
-2. **Environment Variables:** Create a `.env` file from the sample config. Needs `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `REDIS_URL`.
+2. **Environment Variables:** Create a `.env` file from the sample config. Needs `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `REDIS_URL`, and `DATABASE_URL` pointing at the provisioned least-privilege runtime role (see `AGENTS.md` section 3); the API and worker refuse to start with an empty URL or a privileged role such as the migration owner.
 
 3. **Start Redis:**
    ```bash

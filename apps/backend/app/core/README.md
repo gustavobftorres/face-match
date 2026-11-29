@@ -8,7 +8,7 @@ Application-wide configuration and Celery worker initialization.
 Pydantic `Settings` class loaded from repository-root and backend `.env` / `.env.local` files. Exposes:
 - `REDIS_URL` — broker and backend for Celery.
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` — OAuth and Google Identity credentials.
-- `DATABASE_URL` — runtime Postgres connection string (non-superuser, without `BYPASSRLS`).
+- `DATABASE_URL` — runtime Postgres connection string (no `SUPERUSER`/`BYPASSRLS`/`CREATEROLE`, not the owner of the database, schema `public` or its tables, not a member of a privileged or `pg_*_all_data`/`pg_*_server_*` role). The API and worker refuse to start otherwise (`app.db.runtime_role`).
 - `DATABASE_URL_UNPOOLED` — direct unpooled Postgres connection string for schema DDL and bulk migrations.
 - `DATABASE_ADMIN_URL` — optional owner/migration connection string for CLI provisioning scripts.
 - `APP_BASE_DOMAIN` — base domain used when deriving client subdomain links (e.g., `localhost` or `facematch.com`).
@@ -22,6 +22,8 @@ Pydantic `Settings` class loaded from repository-root and backend `.env` / `.env
 
 ### `celery_app.py`
 Creates and configures the shared `celery_app` instance, registering the background tasks in `app.workers.event_drive_tasks`.
+
+A `worker_init` receiver (`refuse_unsafe_runtime_role`) runs `assert_safe_runtime_role(settings.DATABASE_URL)` once in the main worker process before the pool and consumer start; on any failure it logs the reason at `CRITICAL` and raises `SystemExit(1)`. `worker_init` is used because Celery's signal dispatcher swallows ordinary exceptions from receivers, and a failure in `worker_process_init` would only kill pool children (which the parent respawns) instead of stopping the worker.
 
 **Key settings:**
 

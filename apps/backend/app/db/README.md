@@ -61,6 +61,20 @@ Apply migration `006_client_hub_and_pgvector_events.sql` and rerun `python -m ap
 - Exposes `SECURITY DEFINER` function `public.list_public_hub_clients()` (granted only to the runtime role) so the root Business Hub can list active clients and their published events without granting cross-tenant table access.
 - `provision_tenant.py` supports `--theme-key`, `--tagline`, `--instagram-url`, and `--owner-password` to bootstrap email/password + Google owner access out-of-band.
 
+## Runtime role startup check
+
+`runtime_role.py` exposes `assert_safe_runtime_role(database_url)`, which opens a read-only connection (`connect_timeout=10` unless the URL already sets `connect_timeout`) and raises `UnsafeRuntimeRoleError` naming every failed condition when `current_user`:
+
+- has `SUPERUSER` or `BYPASSRLS`;
+- has `CREATEROLE` (before PostgreSQL 16 it can grant itself membership in the non-superuser owner role and `SET ROLE` to it);
+- is a member (`pg_has_role(..., 'MEMBER')`: direct, inherited, or `NOINHERIT`) of any role with `SUPERUSER` or `BYPASSRLS` (for example a managed provider's console role group);
+- is a member of any of the predefined roles `pg_read_all_data`, `pg_write_all_data`, `pg_execute_server_program`, `pg_write_server_files`, `pg_read_server_files` (looked up by name, so missing ones are ignored), which bypass the column-scoped grants of `provision_context`;
+- is, or is a member of, the owner of the current database (`pg_database.datdba`);
+- is, or is a member of, the owner of schema `public` (`pg_namespace.nspowner`; on PostgreSQL 15+ that is `pg_database_owner`, so the database owner owns it and could drop tenant tables);
+- owns, or is a member of the owner of, any table in schema `public` (an owner can disable or alter RLS regardless of `FORCE ROW LEVEL SECURITY`).
+
+An empty URL raises with the same runbook hint. The API lifespan (`app/main.py`) and the Celery `worker_init` signal (`app/core/celery_app.py`) call it, so neither starts with the owner URL. Create the runtime login role with SQL as the owner (`CREATE ROLE app_runtime LOGIN PASSWORD '<strong>' NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB;`), run `provision_context`, and put only that role in `DATABASE_URL` (see AGENTS.md section 3). `tests/db/test_runtime_role.py` covers the provisioned role (accepted), the owner/superuser, a `BYPASSRLS` role, a member of a `BYPASSRLS` role, a `CREATEROLE` role, members of predefined data roles, a database owner, a member of the schema `public` owner, a table owner and a member of a table owner (all refused, using throwaway roles and databases), the connect timeout, and the API lifespan.
+
 ## Runtime role grants
 
 `python -m app.db.provision_context <runtime-role>` (run with the migration-owner URL) is authoritative and idempotent. In one transaction it first revokes everything the role directly holds in schema `public` (all tables and their column privileges, all sequences, all routines, and the schema itself), then grants exactly what the application code uses:

@@ -14,11 +14,10 @@ Pydantic `Settings` class loaded from repository-root and backend `.env` / `.env
 - `APP_BASE_DOMAIN` — base domain used when deriving client subdomain links (e.g., `localhost` or `facematch.com`).
 - `HUB_HOSTS` — JSON list of root hostnames that serve the Face Match Business Hub (`is_hub_host(hostname)`).
 - `SESSION_COOKIE_SECURE` — enforces `__Host-` secure HTTPS cookies and HTTPS `Origin` in production (`true`); can be set to `false` for local HTTP `*.localhost` development.
-- `FACE_MATCH_DB_PATH` — fallback SQLite path when `DATABASE_URL` is unset.
 - `API_V1_STR` — API path prefix.
 - `ALLOWED_ORIGINS` — CORS origin whitelist.
 - `THUMBNAIL_CACHE_DIR` — disk directory caching generated `thumb` and `preview` JPEG files.
-- `PREWARM_THUMBNAILS_ON_SEARCH` — toggles background warming of matched photo thumbnails after `/search`.
+- `PREWARM_THUMBNAILS_ON_SEARCH` — toggles background warming of matched photo thumbnails after `POST /public/events/{id}/search`.
 - `DRIVE_*` — centralized Google Drive endpoint templates.
 
 ### `celery_app.py`

@@ -25,5 +25,3 @@ This module exposes HTTP and WebSocket endpoints for the Face Match Business Hub
   - `GET /api/v1/tenant/logo/{token}.png`: Public immutable logo endpoint scoped by `Host`.
 - `auth.py`:
   - `GET /api/v1/auth/google/url` & `POST /api/v1/auth/google/callback`: Optional Google Drive OAuth helper for indexing private Drive folders from the client control panel.
-- `endpoints.py`:
-  - Legacy Drive read/scan routes. `POST /api/v1/folders/index` returns `403` to enforce the rule that events and Drive indexing require authenticated client access.

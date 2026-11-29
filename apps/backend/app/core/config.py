@@ -24,7 +24,6 @@ class Settings(BaseSettings):
     APP_BASE_DOMAIN: str = "localhost"
     HUB_HOSTS: list[str] = ["localhost", "127.0.0.1"]
     SESSION_COOKIE_SECURE: bool = True
-    FACE_MATCH_DB_PATH: str = str(BACKEND_ROOT / "face_match_embeddings.db")
     THUMBNAIL_CACHE_DIR: str = str(BACKEND_ROOT / ".cache" / "thumbnails")
     PREWARM_THUMBNAILS_ON_SEARCH: bool = True
     DRIVE_EMBEDDED_FOLDER_URL: str = "https://drive.google.com/embeddedfolderview?id={folder_id}"

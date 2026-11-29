@@ -8,7 +8,7 @@ FastAPI + Celery + Redis + PostgreSQL (RLS + `pgvector`) backend for multi-tenan
 - `db`: SQL migrations (`001`–`006`), `tenant_session` RLS wrapper, runtime privilege provisioning (`provision_context`), and operator CLI (`provision_tenant`).
 - `services`: Password hashing (`password_service`), RLS `pgvector` event face store (`event_face_store`), Google Drive integration (`drive_service`), face encoding (`ai_service`), image thumbnail cache (`image_cache_service`), and WCAG-checked branding palettes/logo processor (`branding`).
 - `workers`: Celery background tasks (`event_drive_tasks`, `gallery_tasks`, `tasks`).
-- `api`: HTTP routers (`hub`, `tenant_context`, `public_events`, `app_session`, `tenant_admin`, `event_gallery`, `auth`, `endpoints`).
+- `api`: HTTP routers (`hub`, `tenant_context`, `public_events`, `app_session`, `tenant_admin`, `event_gallery`, `auth`).
 - `schemas`: Pydantic request/response models.
 
 ## Usage

@@ -1,6 +1,9 @@
-import base64
+from contextlib import contextmanager
+from datetime import datetime, timezone
 from io import BytesIO
 from unittest.mock import MagicMock, patch
+from uuid import uuid4
+
 import httpx
 import numpy as np
 import pytest
@@ -8,14 +11,14 @@ from celery.exceptions import Retry
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from app.api import tenant_admin
+from app.api.app_session import authenticated, digest
 from app.main import app
 from app.services import drive_service
-from app.services.embedding_store import EmbeddingStore
-from app.workers import tasks
-from app.api import endpoints
+from app.workers import event_drive_tasks
 
 
-class FakeFolderRedis:
+class FakeCounterRedis:
     def __init__(self):
         self.strings = {}
         self.sets = {}
@@ -50,16 +53,27 @@ class FakeFolderRedis:
         return self.strings.get(key)
 
 
+class RecordingFaceStore:
+    def __init__(self):
+        self.saved = []
+        self.statuses = []
+
+    def save_event_face_encodings(self, **kwargs):
+        self.saved.append(kwargs)
+        return len(kwargs["encodings"])
+
+    def update_event_index_status(self, tenant_id, event_id, status, photo_count=None):
+        self.statuses.append((tenant_id, event_id, status))
+
+
 @pytest.fixture
-def isolated_store(tmp_path, monkeypatch):
-    db_path = str(tmp_path / "test_embeddings.db")
-    store = EmbeddingStore(db_path=db_path)
-    monkeypatch.setattr(endpoints, "embedding_store", store)
-    monkeypatch.setattr(tasks, "embedding_store", store)
-    monkeypatch.setattr(endpoints.image_cache_service, "cache_dir", tmp_path / "thumbs")
-    monkeypatch.setattr(tasks.image_cache_service, "cache_dir", tmp_path / "thumbs")
-    monkeypatch.setattr(endpoints.settings, "PREWARM_THUMBNAILS_ON_SEARCH", False)
-    return store
+def isolated_worker(tmp_path, monkeypatch):
+    fake_redis = FakeCounterRedis()
+    store = RecordingFaceStore()
+    monkeypatch.setattr(event_drive_tasks, "redis_event_client", fake_redis)
+    monkeypatch.setattr(event_drive_tasks, "event_face_store", store)
+    monkeypatch.setattr(event_drive_tasks.image_cache_service, "cache_dir", tmp_path / "thumbs")
+    return fake_redis, store
 
 
 def _make_jpeg_bytes() -> bytes:
@@ -121,14 +135,8 @@ def test_parse_public_embedded_folder_rejects_private_page():
         drive_service.parse_public_embedded_folder("<html><title>Sign in - Google Accounts</title></html>")
 
 
-def test_index_folder_endpoint_supports_public_drive_without_token(monkeypatch):
-    from contextlib import contextmanager
-    from datetime import datetime, timezone
-    from uuid import uuid4
-    from app.api import tenant_admin
-    from app.api.app_session import authenticated, digest
-
-    fake_redis = FakeFolderRedis()
+def test_admin_event_drive_endpoint_queues_public_folder_without_token(monkeypatch):
+    fake_redis = FakeCounterRedis()
     queued_calls = []
     tid = uuid4()
     uid = uuid4()
@@ -189,14 +197,6 @@ def test_index_folder_endpoint_supports_public_drive_without_token(monkeypatch):
     app.dependency_overrides[authenticated] = lambda: (tid, uid, digest(csrf_value), "tok")
     try:
         client = TestClient(app)
-        legacy_response = client.post(
-            "/api/v1/folders/index",
-            json={
-                "drive_link": "https://drive.google.com/drive/folders/1Mrnep4qIADsLTHyGvfldMZ-e0O5bakFM?fbclid=XYZ"
-            },
-        )
-        assert legacy_response.status_code == 403
-
         with patch.object(tenant_admin, "list_public_drive_folder", return_value=("16.10.2026 - siqui", sample_files)):
             response = client.post(
                 f"/api/v1/admin/events/{eid}/drive",
@@ -217,179 +217,55 @@ def test_index_folder_endpoint_supports_public_drive_without_token(monkeypatch):
     assert body["total_files"] == 2
     assert body["event"]["drive_folder_id"] == "1Mrnep4qIADsLTHyGvfldMZ-e0O5bakFM"
     assert body["event"]["index_status"] == "indexing"
+    assert fake_redis.get(f"event_remaining:{eid}") == "2"
     assert len(queued_calls) == 2
     assert queued_calls[0]["access_token"] is None
     assert queued_calls[0]["tenant_id"] == str(tid)
     assert queued_calls[0]["event_id"] == str(eid)
 
 
-def test_index_drive_file_downloads_public_file_and_deduplicates_counter(isolated_store, monkeypatch):
-    fake_redis = FakeFolderRedis()
-    fake_redis.strings["folder_remaining:folder-pub"] = "1"
-    monkeypatch.setattr(tasks, "redis_text_client", fake_redis)
-
-    isolated_store.create_or_update_folder(
-        folder_id="folder-pub",
-        name="Public Album",
-        drive_folder_id="folder-pub",
-        access_token=None,
-        status="indexing",
-        photo_count=1,
-    )
-
-    jpeg_bytes = _make_jpeg_bytes()
+def test_index_event_drive_file_saves_faces_and_deduplicates_counter(isolated_worker):
+    fake_redis, store = isolated_worker
+    tid, eid = uuid4(), uuid4()
+    fake_redis.strings[f"event_remaining:{eid}"] = "1"
     encoding = np.ones(128, dtype=np.float64) * 0.25
 
-    with patch.object(tasks, "download_file", return_value=jpeg_bytes) as mock_dl, \
-         patch.object(tasks, "get_face_encodings", return_value=[encoding]):
-        tasks.index_drive_file.run(
-            folder_id="folder-pub",
-            file_id="file-pub-1",
-            file_name="img1.jpg",
-            access_token=None,
-            download_url="https://drive.usercontent.google.com/download?id=file-pub-1&export=download",
-            thumbnail_url="https://drive.google.com/thumbnail?id=file-pub-1&sz=w800",
-        )
-        tasks.index_drive_file.run(
-            folder_id="folder-pub",
-            file_id="file-pub-1",
-            file_name="img1.jpg",
-            access_token=None,
-            download_url="https://drive.usercontent.google.com/download?id=file-pub-1&export=download",
-            thumbnail_url="https://drive.google.com/thumbnail?id=file-pub-1&sz=w800",
-        )
+    with patch.object(event_drive_tasks, "download_drive_file", return_value=_make_jpeg_bytes()) as mock_dl, \
+         patch.object(event_drive_tasks, "get_face_encodings", return_value=[encoding]):
+        for _ in range(2):
+            event_drive_tasks.index_event_drive_file.run(
+                tenant_id=str(tid),
+                event_id=str(eid),
+                file_id="file-pub-1",
+                file_name="img1.jpg",
+                access_token=None,
+            )
 
     assert mock_dl.call_count == 2
-    assert fake_redis.get("folder_remaining:folder-pub") == "0"
-    folder = isolated_store.get_folder("folder-pub")
-    assert folder["status"] == "ready"
-    assert folder["faces_count"] == 1
+    assert fake_redis.get(f"event_remaining:{eid}") == "0"
+    assert store.statuses == [(tid, eid, "ready")]
+    assert store.saved[0]["tenant_id"] == tid
+    assert store.saved[0]["event_id"] == eid
+    assert store.saved[0]["file_id"] == "file-pub-1"
 
 
-def test_index_drive_file_retries_without_decrementing_counter_on_transient_error(isolated_store, monkeypatch):
-    fake_redis = FakeFolderRedis()
-    fake_redis.strings["folder_remaining:folder-retry"] = "1"
-    monkeypatch.setattr(tasks, "redis_text_client", fake_redis)
+def test_index_event_drive_file_retries_without_decrementing_counter_on_transient_error(isolated_worker):
+    fake_redis, store = isolated_worker
+    tid, eid = uuid4(), uuid4()
+    fake_redis.strings[f"event_remaining:{eid}"] = "1"
 
-    isolated_store.create_or_update_folder(
-        folder_id="folder-retry",
-        name="Retry Album",
-        drive_folder_id="folder-retry",
-        access_token=None,
-        status="indexing",
-        photo_count=1,
-    )
-
-    with patch.object(tasks, "download_file", side_effect=httpx.ConnectTimeout("timeout")), \
-         patch.object(tasks.index_drive_file, "retry", side_effect=Retry()) as mock_retry:
+    with patch.object(event_drive_tasks, "download_drive_file", side_effect=httpx.ConnectTimeout("timeout")), \
+         patch.object(event_drive_tasks.index_event_drive_file, "retry", side_effect=Retry()) as mock_retry:
         with pytest.raises(Retry):
-            tasks.index_drive_file.run(
-                folder_id="folder-retry",
+            event_drive_tasks.index_event_drive_file.run(
+                tenant_id=str(tid),
+                event_id=str(eid),
                 file_id="file-retry-1",
                 file_name="retry.jpg",
                 access_token=None,
             )
 
     assert mock_retry.called
-    assert fake_redis.get("folder_remaining:folder-retry") == "1"
-    assert isolated_store.get_folder("folder-retry")["status"] == "indexing"
-
-
-def test_get_drive_image_streams_public_file_without_token(isolated_store, monkeypatch):
-    isolated_store.create_or_update_folder(
-        folder_id="folder-stream",
-        name="Stream Album",
-        drive_folder_id="folder-stream",
-        access_token=None,
-        status="ready",
-        photo_count=1,
-    )
-    isolated_store.save_face_encodings(
-        folder_id="folder-stream",
-        file_id="FILE_PUBLIC_1",
-        file_name="public.jpg",
-        encodings=[np.ones(128, dtype=np.float64) * 0.1],
-    )
-
-    jpeg_bytes = _make_jpeg_bytes()
-
-    async def fake_iter_bytes():
-        yield jpeg_bytes
-
-    fake_response = MagicMock()
-    fake_response.status_code = 200
-    fake_response.headers = {"content-type": "image/jpeg"}
-    fake_response.aiter_bytes = fake_iter_bytes
-    fake_response.aclose = MagicMock(return_value=None)
-
-    async def fake_aclose():
-        return None
-
-    fake_response.aclose = fake_aclose
-
-    class FakeAsyncClient:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        def build_request(self, method, url, headers=None):
-            return (method, url, headers)
-
-        async def send(self, req, stream=True):
-            return fake_response
-
-        async def aclose(self):
-            return None
-
-    monkeypatch.setattr(endpoints.httpx, "AsyncClient", FakeAsyncClient)
-
-    client = TestClient(app)
-    response = client.get("/api/v1/drive/image/FILE_PUBLIC_1")
-    assert response.status_code == 200
-    assert response.content == jpeg_bytes
-    assert response.headers["content-type"].startswith("image/jpeg")
-
-
-def test_search_folder_faces_endpoint_returns_matching_file(isolated_store, monkeypatch):
-    isolated_store.create_or_update_folder(
-        folder_id="folder-search",
-        name="Search Album",
-        drive_folder_id="folder-search",
-        access_token=None,
-        status="ready",
-        photo_count=2,
-    )
-    isolated_store.save_face_encodings(
-        folder_id="folder-search",
-        file_id="FILE_MATCH",
-        file_name="match.jpg",
-        encodings=[np.ones(128, dtype=np.float64) * 0.4],
-        download_url="https://drive.usercontent.google.com/download?id=FILE_MATCH&export=download",
-        thumbnail_url="https://drive.google.com/thumbnail?id=FILE_MATCH&sz=w800",
-    )
-    isolated_store.save_face_encodings(
-        folder_id="folder-search",
-        file_id="FILE_OTHER",
-        file_name="other.jpg",
-        encodings=[np.ones(128, dtype=np.float64) * 0.9],
-    )
-
-    monkeypatch.setattr(
-        endpoints,
-        "get_face_encodings",
-        lambda _bytes: [np.ones(128, dtype=np.float64) * 0.41],
-    )
-
-    b64_selfie = base64.b64encode(_make_jpeg_bytes()).decode("ascii")
-    client = TestClient(app)
-    response = client.post(
-        "/api/v1/folders/folder-search/search",
-        json={"target_face": b64_selfie, "tolerance": 0.6},
-    )
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["folder_id"] == "folder-search"
-    assert body["total_photos"] == 2
-    assert len(body["matches"]) == 1
-    assert body["matches"][0]["file_id"] == "FILE_MATCH"
-    assert body["matches"][0]["confidence"] > 0.8
+    assert fake_redis.get(f"event_remaining:{eid}") == "1"
+    assert store.statuses == []
+    assert store.saved == []

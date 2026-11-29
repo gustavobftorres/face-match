@@ -1,4 +1,6 @@
 from uuid import uuid4
+
+import pytest
 from fastapi.testclient import TestClient
 
 from app.api.app_session import tenant_id as session_tenant_id
@@ -6,13 +8,22 @@ from app.api.tenant_context import tenant_id_for_host
 from app.main import app
 
 
-def test_legacy_unauthenticated_folder_index_is_forbidden():
+RETIRED_LEGACY_ROUTES = [
+    ("GET", "/api/v1/folders"),
+    ("GET", "/api/v1/folders/abc123"),
+    ("POST", "/api/v1/folders/index"),
+    ("POST", "/api/v1/folders/abc123/search"),
+    ("POST", "/api/v1/scan"),
+    ("GET", "/api/v1/scan/abc123/status"),
+    ("GET", "/api/v1/drive/image/abc123?size=thumb"),
+]
+
+
+@pytest.mark.parametrize("method,path", RETIRED_LEGACY_ROUTES)
+def test_retired_anonymous_legacy_routes_are_not_mounted(method, path):
     client = TestClient(app)
-    response = client.post(
-        "/api/v1/folders/index",
-        json={"drive_link": "https://drive.google.com/drive/folders/abc123456789"},
-    )
-    assert response.status_code == 403
+    response = client.request(method, path, headers={"Host": "siqui.localhost:3000"}, json={})
+    assert response.status_code == 404
 
 
 def test_hub_clients_rejects_tenant_subdomain():

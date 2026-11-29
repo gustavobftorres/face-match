@@ -34,7 +34,7 @@ celery_app = Celery(
     backend=redis_url,
     broker_use_ssl={"ssl_cert_reqs": "CERT_NONE"} if redis_url.startswith("rediss://") else None,
     redis_backend_use_ssl={"ssl_cert_reqs": "CERT_NONE"} if redis_url.startswith("rediss://") else None,
-    include=["app.workers.tasks", "app.workers.gallery_tasks", "app.workers.event_drive_tasks"],
+    include=["app.workers.gallery_tasks", "app.workers.event_drive_tasks"],
 )
 celery_app.conf.update(
     task_serializer="json",

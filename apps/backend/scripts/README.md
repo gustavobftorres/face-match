@@ -12,6 +12,3 @@ Idempotently provisions the initial multi-tenant clients (**Siqui**, **AnyClub**
 cd apps/backend
 DATABASE_ADMIN_URL=<owner-url> SEED_OWNER_EMAIL=owner@example.com SEED_OWNER_PASSWORD=<password> venv/bin/python -m scripts.seed_initial_clients
 ```
-
-### `migrate_sqlite_to_neon.py`
-Idempotently migrates legacy folders and 128-d face embeddings from the local SQLite database (`FACE_MATCH_DB_PATH`) into Neon Postgres (`DATABASE_URL_UNPOOLED` / `DATABASE_URL`).

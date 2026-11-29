@@ -1,7 +1,7 @@
 # API Module
 
 ## Responsibilities
-This module exposes HTTP and WebSocket endpoints for the Face Match Business Hub, tenant-scoped public event face search, hybrid client sessions, and authenticated client administration.
+This module exposes HTTP endpoints for the Face Match Business Hub, tenant-scoped public event face search, hybrid client sessions, and authenticated client administration.
 
 ## Files
 - `hub.py`:
@@ -25,3 +25,5 @@ This module exposes HTTP and WebSocket endpoints for the Face Match Business Hub
   - `GET /api/v1/tenant/logo/{token}.png`: Public immutable logo endpoint scoped by `Host`.
 - `auth.py`:
   - `GET /api/v1/auth/google/url` & `POST /api/v1/auth/google/callback`: Optional Google Drive OAuth helper for indexing private Drive folders from the client control panel.
+- `upload_limit.py`:
+  - `LogoUploadLimit`: ASGI middleware capping `PUT /api/v1/admin/branding/logo` bodies at 1 MiB (+ multipart overhead) before Starlette buffers them.

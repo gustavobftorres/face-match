@@ -21,7 +21,7 @@ Pydantic `Settings` class loaded from repository-root and backend `.env` / `.env
 - `DRIVE_*` — centralized Google Drive endpoint templates.
 
 ### `celery_app.py`
-Creates and configures the shared `celery_app` instance, registering background tasks in `app.workers.tasks`, `app.workers.gallery_tasks`, and `app.workers.event_drive_tasks`.
+Creates and configures the shared `celery_app` instance, registering the background tasks in `app.workers.event_drive_tasks`.
 
 **Key settings:**
 

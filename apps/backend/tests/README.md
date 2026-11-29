@@ -10,3 +10,4 @@ Automated test suite verifying tenant event Drive indexing, public event image d
 - `test_hub_and_public_events.py`: Hub listing, client auth gating, unowned-file rejection, and 404 assertions for retired anonymous legacy routes.
 - `db/test_tenant_admin.py`: PostgreSQL tests for organizer admin API isolation between two tenants, roles, CSRF, RLS at the database layer, invitations and the provisioning CLI.
 - `test_branding.py`: palette contrast and logo processing unit tests.
+- `test_upload_limit.py`: Logo upload body cap and its route scoping.

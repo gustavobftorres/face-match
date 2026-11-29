@@ -26,18 +26,9 @@ services:
     environment:
       - REDIS_URL=redis://redis:6379/0
       - DATABASE_URL=${DATABASE_URL:-}
-      - GALLERY_DISPATCHER_DATABASE_URL=${GALLERY_DISPATCHER_DATABASE_URL:-}
     depends_on:
       - redis
     command: celery -A app.core.celery_app worker --loglevel=info
-
-  beat:
-    build: .
-    environment:
-      - REDIS_URL=redis://redis:6379/0
-    depends_on:
-      - redis
-    command: celery -A app.core.celery_app beat --loglevel=info --schedule=/tmp/celerybeat-schedule
 
 volumes:
   redis_data:

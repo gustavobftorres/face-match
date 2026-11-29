@@ -16,11 +16,15 @@ RETIRED_LEGACY_ROUTES = [
     ("POST", "/api/v1/scan"),
     ("GET", "/api/v1/scan/abc123/status"),
     ("GET", "/api/v1/drive/image/abc123?size=thumb"),
+    ("POST", "/api/v1/events/00000000-0000-0000-0000-000000000001/gallery/index"),
+    ("GET", "/api/v1/events/00000000-0000-0000-0000-000000000001/gallery/jobs/latest"),
+    ("POST", "/api/v1/events/00000000-0000-0000-0000-000000000001/gallery/search"),
+    ("GET", "/api/v1/events/00000000-0000-0000-0000-000000000001"),
 ]
 
 
 @pytest.mark.parametrize("method,path", RETIRED_LEGACY_ROUTES)
-def test_retired_anonymous_legacy_routes_are_not_mounted(method, path):
+def test_retired_legacy_routes_are_not_mounted(method, path):
     client = TestClient(app)
     response = client.request(method, path, headers={"Host": "siqui.localhost:3000"}, json={})
     assert response.status_code == 404

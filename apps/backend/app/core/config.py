@@ -20,7 +20,6 @@ class Settings(BaseSettings):
     DATABASE_URL: str = ""
     DATABASE_URL_UNPOOLED: str = ""
     DATABASE_ADMIN_URL: str = ""
-    GALLERY_DISPATCHER_DATABASE_URL: str = ""
     APP_BASE_DOMAIN: str = "localhost"
     HUB_HOSTS: list[str] = ["localhost", "127.0.0.1"]
     SESSION_COOKIE_SECURE: bool = True
@@ -59,7 +58,6 @@ for _env_attr in (
     "DATABASE_URL",
     "DATABASE_URL_UNPOOLED",
     "DATABASE_ADMIN_URL",
-    "GALLERY_DISPATCHER_DATABASE_URL",
     "APP_BASE_DOMAIN",
 ):
     _env_val = getattr(settings, _env_attr, "")

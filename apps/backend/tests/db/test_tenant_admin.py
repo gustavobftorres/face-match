@@ -11,7 +11,8 @@ from PIL import Image
 
 from app.api import tenant_admin
 from app.api.app_session import get_google_verifier, router as session_router
-from app.api.gallery_limit import LogoUploadLimit
+from app.api.upload_limit import LogoUploadLimit
+from app.api.public_events import router as public_events_router
 from app.api.tenant_context import router as context_router
 from app.core.config import settings
 from app.db.migrate import migrate
@@ -46,7 +47,7 @@ def world(monkeypatch):
         tenants[key] = {'id': info['tenant_id'], 'host': info['hostname'], 'email': f'owner-{key}-{suffix}@example.test'}
     app = FastAPI()
     app.add_middleware(LogoUploadLimit)
-    for router in (session_router, tenant_admin.router, tenant_admin.public_router, context_router):
+    for router in (session_router, tenant_admin.router, tenant_admin.public_router, context_router, public_events_router):
         app.include_router(router, prefix=V1)
     state = {}
     app.dependency_overrides[get_google_verifier] = lambda: lambda token: {
@@ -140,15 +141,12 @@ def test_admin_api_isolation_roles_csrf_and_branding(world):
     assert [e['id'] for e in listing] == [event_a]  # includes drafts, excludes B
     assert admin_a2.get(f'{V1}/admin/events').json()['events'][0]['id'] == event_a
 
-    # Draft is invisible to participants until published; unpublishing hides it again.
-    assert participant.get(f'{V1}/events/{event_a}').status_code == 404
-    with psycopg.connect(ADMIN) as conn:
-        conn.execute('INSERT INTO event_participations (tenant_id, event_id, user_id) SELECT %s, %s, id FROM users WHERE google_subject = %s', (a['id'], event_a, 'participant-' + suffix))
+    assert participant.get(f'{V1}/public/events/{event_a}').status_code == 404
     assert mutate(owner_a, 'POST', f'/admin/events/{event_a}/publish').json()['status'] == 'published'
-    assert participant.get(f'{V1}/events/{event_a}').status_code == 200
+    assert participant.get(f'{V1}/public/events/{event_a}').status_code == 200
     assert mutate(owner_a, 'POST', f'/admin/events/{event_a}/publish').status_code == 409
     assert mutate(owner_a, 'POST', f'/admin/events/{event_a}/unpublish').json()['status'] == 'draft'
-    assert participant.get(f'{V1}/events/{event_a}').status_code == 404
+    assert participant.get(f'{V1}/public/events/{event_a}').status_code == 404
     updated = mutate(owner_a, 'PATCH', f'/admin/events/{event_a}', json={'name': 'Corrida 2028', 'description': 'Rua'})
     assert updated.json()['name'] == 'Corrida 2028' and updated.json()['slug'] == 'corrida'
     assert mutate(owner_a, 'PATCH', f'/admin/events/{event_a}', json={}).status_code == 422

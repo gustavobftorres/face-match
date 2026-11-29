@@ -265,30 +265,18 @@ def current_session(response: Response, auth=Depends(authenticated)):
     }
 
 
+def require_csrf(request: Request, auth) -> None:
+    check_origin(request)
+    value = request.headers.get("x-csrf-token", "")
+    if not value or len(value) > 128 or not hmac.compare_digest(digest(value), auth[2]):
+        raise HTTPException(403, "Invalid CSRF token")
+
+
 @router.delete("/session", status_code=204)
 def logout(request: Request, response: Response, auth=Depends(authenticated)):
-    check_origin(request)
-    csrf = request.headers.get("x-csrf-token", "")
-    if len(csrf) > 128 or not csrf or not hmac.compare_digest(digest(csrf), auth[2]):
-        raise HTTPException(403, "Invalid CSRF token")
+    require_csrf(request, auth)
     with tenant_session(settings.DATABASE_URL, auth[0]) as conn:
         conn.execute("UPDATE app_sessions SET revoked_at = now() WHERE token_hash = %s", (digest(auth[3]),))
     clear_cookie(response, session_cookie_name(), httponly=True)
     clear_cookie(response, csrf_cookie_name(), httponly=False)
     response.headers["Cache-Control"] = "no-store"
-
-
-@router.get("/events/{event_id}")
-def get_event(event_id: UUID, response: Response, auth=Depends(authenticated)):
-    tid, user_id, _, _ = auth
-    with tenant_session(settings.DATABASE_URL, tid) as conn:
-        row = conn.execute(
-            """SELECT e.id, e.name, e.slug, e.status FROM events e
-               WHERE e.id = %s AND (EXISTS (SELECT 1 FROM tenant_memberships m WHERE m.tenant_id = e.tenant_id AND m.user_id = %s AND m.role IN ('owner','admin'))
-                 OR (e.status = 'published' AND EXISTS (SELECT 1 FROM event_participations p WHERE p.tenant_id = e.tenant_id AND p.event_id = e.id AND p.user_id = %s)))""",
-            (event_id, user_id, user_id),
-        ).fetchone()
-    if not row:
-        raise HTTPException(404, "Not found")
-    response.headers["Cache-Control"] = "no-store"
-    return dict(zip(("id", "name", "slug", "status"), row))

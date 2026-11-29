@@ -1,4 +1,5 @@
 from html import unescape
+from io import BytesIO
 import re
 from typing import Dict, List, Optional, Tuple
 import httpx
@@ -7,6 +8,7 @@ from googleapiclient.discovery import build
 from app.core.config import settings
 
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".heic")
+DOWNLOAD_TIMEOUT = httpx.Timeout(connect=15.0, read=120.0, write=15.0, pool=15.0)
 NON_IMAGE_EXTENSIONS = (".pdf", ".txt", ".csv", ".zip", ".rar", ".mp4", ".mov", ".avi", ".doc", ".docx", ".xls", ".xlsx")
 
 
@@ -137,3 +139,21 @@ def list_drive_files(folder_link: str, access_token: Optional[str] = None) -> Li
             break
 
     return files
+
+
+def download_drive_file(file_id: str, access_token: Optional[str] = None) -> bytes:
+    if access_token:
+        headers = {"Authorization": f"Bearer {access_token}"}
+        download_url = settings.DRIVE_API_FILE_MEDIA_URL.format(file_id=file_id)
+    else:
+        headers = {}
+        download_url = settings.DRIVE_PUBLIC_DOWNLOAD_URL.format(file_id=file_id)
+    buffer = BytesIO()
+    with httpx.stream("GET", download_url, headers=headers, follow_redirects=True, timeout=DOWNLOAD_TIMEOUT) as response:
+        response.raise_for_status()
+        content_type = response.headers.get("content-type", "").lower()
+        if content_type.startswith("text/html"):
+            raise ValueError(f"Unexpected HTML response when downloading Drive file {file_id}")
+        for chunk in response.iter_bytes():
+            buffer.write(chunk)
+    return buffer.getvalue()

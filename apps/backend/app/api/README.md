@@ -1,7 +1,7 @@
 # API Module
 
 ## Responsibilities
-This module exposes HTTP and WebSocket endpoints for the Face Match Business Hub, tenant-scoped public event face search, hybrid client sessions, and authenticated client administration.
+This module exposes HTTP endpoints for the Face Match Business Hub, tenant-scoped public event face search, hybrid client sessions, and authenticated client administration.
 
 ## Files
 - `hub.py`:
@@ -17,6 +17,7 @@ This module exposes HTTP and WebSocket endpoints for the Face Match Business Hub
   - `POST /api/v1/session/challenge` & `POST /api/v1/session/google`: Host-bound Google Identity Sign-In with nonce verification and invitation claim.
   - `POST /api/v1/session/password`: Host-bound Email & Password (`scrypt`) sign-in for authorized `owner`/`admin` members.
   - `GET /api/v1/session` & `DELETE /api/v1/session`: Session inspection and CSRF-protected logout.
+  - `require_csrf(request, auth)`: Shared `Origin` + `X-CSRF-Token` check used by every authenticated mutation.
 - `tenant_admin.py` (authenticated `owner`/`admin` session + `Origin` + `X-CSRF-Token`):
   - `GET /api/v1/admin/access`, `GET/POST /api/v1/admin/events`, `GET/PATCH/DELETE /api/v1/admin/events/{id}`, `POST /api/v1/admin/events/{id}/publish|unpublish|close`.
   - `POST /api/v1/admin/events/{id}/drive`: Lists a public or OAuth Google Drive folder, resets `event_faces`, and queues background `events.index_drive_file` Celery tasks.
@@ -24,5 +25,5 @@ This module exposes HTTP and WebSocket endpoints for the Face Match Business Hub
   - `GET /api/v1/tenant/logo/{token}.png`: Public immutable logo endpoint scoped by `Host`.
 - `auth.py`:
   - `GET /api/v1/auth/google/url` & `POST /api/v1/auth/google/callback`: Optional Google Drive OAuth helper for indexing private Drive folders from the client control panel.
-- `endpoints.py`:
-  - Legacy Drive read/scan routes. `POST /api/v1/folders/index` returns `403` to enforce the rule that events and Drive indexing require authenticated client access.
+- `upload_limit.py`:
+  - `LogoUploadLimit`: ASGI middleware capping `PUT /api/v1/admin/branding/logo` bodies at 1 MiB (+ multipart overhead) before Starlette buffers them.

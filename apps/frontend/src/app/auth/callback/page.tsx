@@ -18,13 +18,13 @@ export default function AuthCallbackPage() {
     const code = params.get("code");
 
     if (!code) {
-      navigate("/admin", { replace: true });
+      navigate("/painel", { replace: true });
       return;
     }
 
     handleCallback(code)
-      .then(() => navigate("/admin", { replace: true }))
-      .catch(() => navigate("/admin", { replace: true }));
+      .then(() => navigate("/painel", { replace: true }))
+      .catch(() => navigate("/painel", { replace: true }));
   }, [handleCallback, navigate]);
 
   return (

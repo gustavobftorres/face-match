@@ -25,9 +25,10 @@ This document is the authoritative record of business rules, architectural decis
 
 **Non-negotiable Rules:**
 1. End users MUST NEVER be required to log in to view published events or search their photos by selfie.
-2. Creating events or indexing Google Drive folders MUST ALWAYS require an authenticated Client account (`owner` or `admin` membership in the tenant resolved from `Host`). Legacy anonymous folder indexing (`POST /api/v1/folders/index`) is permanently disabled (`403`).
+2. Creating events or indexing Google Drive folders MUST ALWAYS require an authenticated Client account (`owner` or `admin` membership in the tenant resolved from `Host`). The pre-tenant anonymous pipeline (`/api/v1/folders*`, `/api/v1/scan*`, `/api/v1/drive/image/*`) has been removed and MUST NOT be reintroduced; those paths return `404`.
 3. A Client MUST NEVER read, modify, or index events, faces, or branding belonging to another Client.
 4. Draft and closed events MUST NEVER be exposed on public endpoints (`GET /api/v1/hub/clients`, `GET /api/v1/public/events`, search, or image delivery).
+5. Event photos MUST be served only through `GET /api/v1/public/events/{event_id}/images/{file_id}`, which verifies the file belongs to a published event of the `Host` tenant before reading the image cache or Google Drive. No route may serve cached images by `file_id` alone.
 
 ---
 
@@ -39,11 +40,12 @@ This document is the authoritative record of business rules, architectural decis
 - **Local Development:** `*.localhost` resolves natively to `127.0.0.1` (RFC 6761), enabling `http://localhost:3000` (Hub) alongside `http://siqui.localhost:3000`, `http://anyclub.localhost:3000`, and `http://apogee.localhost:3000` without editing `/etc/hosts`.
 
 ### ADR-002: PostgreSQL `FORCE ROW LEVEL SECURITY` + Non-Privileged Runtime Role
-- **Decision:** Every tenant-owned table (`tenants`, `tenant_domains`, `tenant_branding`, `tenant_memberships`, `tenant_invitations`, `login_challenges`, `app_sessions`, `events`, `event_participations`, `event_faces`, `gallery_*`) enforces `FORCE ROW LEVEL SECURITY` keyed on transaction-local `app.tenant_id` (`tenant_session(url, tenant_id)`).
+- **Decision:** Every tenant-owned table (`tenants`, `tenant_domains`, `tenant_branding`, `tenant_memberships`, `tenant_invitations`, `login_challenges`, `app_sessions`, `events`, `event_participations`, `event_faces`, and the retired `gallery_*` tables) enforces `FORCE ROW LEVEL SECURITY` keyed on transaction-local `app.tenant_id` (`tenant_session(url, tenant_id)`).
 - **Least Privilege:** Application runtime connections MUST use a dedicated role without `SUPERUSER` or `BYPASSRLS` (`app_runtime`), provisioned exclusively via `python -m app.db.provision_context <runtime-role>`. Cross-tenant public discovery on the root Hub runs solely through the narrowly scoped `SECURITY DEFINER` function `public.list_public_hub_clients()`.
 
 ### ADR-003: `pgvector` Event Face Storage (`event_faces`) + Drive Image Proxy Cache
 - **Decision:** Replace `bytea`-in-Postgres gallery storage (`gallery_photos`, previously capped at 30 photos) for production event galleries with `public.event_faces` storing 128-D `vector(128)` embeddings under tenant RLS with `pgvector` / `lakebase_ann` indexing, paired with disk-cached `thumb`/`preview` variants and streamed `full` downloads from Google Drive (`GET /api/v1/public/events/{event_id}/images/{file_id}`).
+- **Status:** The bytea gallery routes, worker, recovery dispatcher and participant-only `GET /api/v1/events/{id}` were removed; `gallery_*` tables remain only until a follow-up migration drops them. `event_faces` is the single face index.
 - **Rationale:** Real events contain 700+ photos (e.g., Siqui's `16.10.2026 - siqui` has 792 photos / 2,346 faces). Storing raw JPEGs in PostgreSQL `bytea` exhausts Neon storage quotas and slows search; `pgvector` delivers sub-second similarity matching while verifying file-to-event ownership under RLS before serving any image.
 
 ### ADR-004: Hybrid Client Authentication (Email/Password + Google Sign-In)

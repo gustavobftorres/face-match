@@ -6,12 +6,11 @@ Business logic for Google Drive integration, facial embeddings, password hashing
 ## Files
 
 ### `drive_service.py`
-Extracts folder IDs from Google Drive URLs or bare IDs, lists images via OAuth Drive API v3 when `access_token` is supplied, and parses public embedded Google Drive folder views when `access_token` is omitted.
+Extracts folder IDs from Google Drive URLs or bare IDs, lists images via OAuth Drive API v3 when `access_token` is supplied, parses public embedded Google Drive folder views when `access_token` is omitted, and streams single files into memory (`download_drive_file`) for indexing.
 
 ### `ai_service.py`
 Handles image decoding and face recognition using `face_recognition` and `dlib`.
 - `get_face_encodings(image_content: bytes) -> list`: Extracts 128-d face encodings.
-- `compare_faces(known_encoding, unknown_encoding) -> bool`: Computes Euclidean distance below 0.6 threshold.
 
 ### `password_service.py`
 Stdlib `scrypt` password hashing (`hash_password`) and constant-time verification (`verify_password`) for client control panel email/password login.
@@ -23,9 +22,7 @@ Tenant-scoped (`tenant_session` + PostgreSQL RLS) `pgvector` repository for `pub
 - `update_event_index_status(...)`: Updates `events.index_status`, `photo_count`, and `indexed_at`.
 - `search_event_faces(tenant_id, event_id, target_encoding, tolerance)`: Runs L2 `<->` similarity search scoped strictly to a published event under tenant RLS.
 - `get_event_file_meta(tenant_id, event_id, file_id)`: Confirms a `file_id` belongs to a published event before streaming/serving Drive images.
-
-### `postgres_embedding_store.py` & `embedding_store.py`
-Legacy Neon Postgres / SQLite storage helpers (`vector_to_pg_literal`, `compute_confidence`, `EmbeddingStore`) retained for utility reuse and migration backwards compatibility.
+- `vector_to_pg_literal` / `compute_confidence`: pgvector literal encoding and distance-to-confidence scoring shared by search.
 
 ### `image_cache_service.py`
 Disk-backed async thumbnail cache and connection-pooled Drive image fetcher:

@@ -4,5 +4,5 @@
 This module defines Pydantic models for data validation and serialization.
 
 ## Files
-- `requests.py`: Contains request and response models including `ScanRequest`, `FolderIndexRequest` (with optional `access_token` for public Drive folders), `PublicSearchRequest`, `PublicSearchResponse`, `SearchMatchResponse`, and `FolderResponse`.
+- `requests.py`: `PublicSearchRequest` (base64 selfie + tolerance) for `POST /api/v1/public/events/{id}/search`.
 - `auth.py`: OAuth callback and token response schemas.

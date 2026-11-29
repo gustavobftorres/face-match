@@ -2,7 +2,7 @@ import { useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { Download, ExternalLink } from "lucide-react";
 import { FaceSearchMatch } from "@/lib/types";
-import { DriveImageVariant, getDriveImageUrl } from "@/lib/api";
+import { ImageVariant } from "@/lib/tenant-api";
 import { ClientBrandMark } from "@/themes/brand-marks";
 import { CLIENT_THEMES } from "@/themes/registry";
 import { ClientThemeConfig } from "@/themes/types";
@@ -10,14 +10,14 @@ import { springs, staggerFastContainer, staggerItem } from "@/lib/animations";
 
 export type ImageUrlBuilder = (
   fileId: string,
-  variant?: DriveImageVariant,
+  variant?: ImageVariant,
   download?: boolean
 ) => string;
 
 interface SearchResultsGridProps {
   matches: FaceSearchMatch[];
   onOpenImage: (match: FaceSearchMatch) => void;
-  imageUrlBuilder?: ImageUrlBuilder;
+  imageUrlBuilder: ImageUrlBuilder;
   theme?: ClientThemeConfig;
 }
 
@@ -115,7 +115,7 @@ function MatchPhotoCard({
 export function SearchResultsGrid({
   matches,
   onOpenImage,
-  imageUrlBuilder = getDriveImageUrl,
+  imageUrlBuilder,
   theme = CLIENT_THEMES.siqui,
 }: SearchResultsGridProps) {
   const prefersReducedMotion = useReducedMotion();

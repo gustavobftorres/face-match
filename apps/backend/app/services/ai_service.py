@@ -7,7 +7,6 @@ import logging
 logger = logging.getLogger(__name__)
 
 MAX_IMAGE_DIMENSION = 1000
-FACE_MATCH_DISTANCE_THRESHOLD = 0.6
 
 def get_face_encodings(image_content: bytes):
     try:
@@ -30,11 +29,3 @@ def get_face_encodings(image_content: bytes):
     except Exception as e:
         logger.error(f"Error in face encoding: {str(e)}")
         return []
-
-def compare_faces(known_encoding: np.ndarray, unknown_encoding: np.ndarray) -> bool:
-    try:
-        distances = face_recognition.face_distance([known_encoding], unknown_encoding)
-        return bool(distances[0] < FACE_MATCH_DISTANCE_THRESHOLD)
-    except Exception as e:
-        logger.error(f"Error comparing faces: {str(e)}")
-        return False

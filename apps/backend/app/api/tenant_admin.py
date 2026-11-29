@@ -16,16 +16,14 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 
-from app.api.app_session import authenticated
-from app.api.event_gallery import require_csrf
+from app.api.app_session import authenticated, require_csrf
 from app.api.tenant_context import tenant_id_for_host
 from app.core.config import settings
 from app.db.session import tenant_session
 from app.services.branding import MAX_LOGO_UPLOAD_BYTES, PALETTES, InvalidLogo, logo_token, process_logo
 from app.services.drive_service import extract_folder_id, list_drive_files, list_public_drive_folder
 from app.services.event_face_store import event_face_store
-from app.workers.event_drive_tasks import index_event_drive_file
-from app.workers.tasks import FOLDER_INDEX_TTL
+from app.workers.event_drive_tasks import EVENT_INDEX_TTL, index_event_drive_file
 
 
 class SafeValidationRoute(APIRoute):
@@ -261,7 +259,7 @@ async def index_event_drive(
     try:
         event_key = str(event_id)
         await redis_client.delete(f"event_processed:{event_key}")
-        await redis_client.set(f"event_remaining:{event_key}", len(files), ex=FOLDER_INDEX_TTL)
+        await redis_client.set(f"event_remaining:{event_key}", len(files), ex=EVENT_INDEX_TTL)
     finally:
         await redis_client.aclose()
 

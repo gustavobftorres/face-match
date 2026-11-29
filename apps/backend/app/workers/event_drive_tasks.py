@@ -10,11 +10,13 @@ from celery.exceptions import Retry
 from app.core.celery_app import celery_app
 from app.core.config import settings
 from app.services.ai_service import get_face_encodings
+from app.services.drive_service import download_drive_file
 from app.services.event_face_store import event_face_store
 from app.services.image_cache_service import image_cache_service
-from app.workers.tasks import FOLDER_INDEX_TTL, RETRYABLE_STATUS_CODES, download_file
 
 logger = logging.getLogger(__name__)
+RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+EVENT_INDEX_TTL = 86400
 redis_event_client = redis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
 
 
@@ -23,7 +25,7 @@ def _finalize_event_file(tenant_id: UUID, event_id: UUID, file_id: str) -> None:
     processed_key = f"event_processed:{event_key}"
     counter_key = f"event_remaining:{event_key}"
     added = redis_event_client.sadd(processed_key, file_id)
-    redis_event_client.expire(processed_key, FOLDER_INDEX_TTL)
+    redis_event_client.expire(processed_key, EVENT_INDEX_TTL)
     if added == 1:
         remaining = redis_event_client.decr(counter_key)
         if remaining <= 0:
@@ -45,7 +47,7 @@ def index_event_drive_file(
     tid = UUID(tenant_id)
     eid = UUID(event_id)
     try:
-        image_content = download_file(file_id, access_token)
+        image_content = download_drive_file(file_id, access_token)
         image_cache_service.cache_thumbnail_from_bytes(file_id, image_content, variant="thumb")
         encodings = get_face_encodings(image_content)
         event_face_store.save_event_face_encodings(

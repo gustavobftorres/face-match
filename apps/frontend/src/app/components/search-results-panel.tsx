@@ -10,7 +10,7 @@ interface SearchResultsPanelProps {
   isSearching: boolean;
   searchResponse: SearchResponse | null;
   onOpenImage: (match: FaceSearchMatch) => void;
-  imageUrlBuilder?: ImageUrlBuilder;
+  imageUrlBuilder: ImageUrlBuilder;
   theme?: ClientThemeConfig;
 }
 

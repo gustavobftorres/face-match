@@ -21,13 +21,6 @@ export type Tenant = {
   };
 };
 
-export type EventInfo = {
-  id: string;
-  name: string;
-  slug: string;
-  status: string;
-};
-
 export type SessionInfo = {
   authenticated?: boolean;
   user_id: string;
@@ -136,7 +129,6 @@ function csrfHeaders(): Record<string, string> {
 export const getHubClients = () => request<{ clients: HubClient[] }>("/hub/clients");
 export const getTenant = () => request<Tenant>("/tenant/context");
 export const getSession = () => request<SessionInfo>("/session");
-export const getEvent = (id: string) => request<EventInfo>(`/events/${encodeURIComponent(id)}`);
 export const createChallenge = () => request<{ nonce: string }>("/session/challenge", { method: "POST" });
 
 export const loginWithGoogle = (credential: string) =>
@@ -184,28 +176,6 @@ export function getPublicEventImageUrl(
   }
   return `/api/v1/public/events/${encodeURIComponent(eventId)}/images/${encodeURIComponent(fileId)}?${params.toString()}`;
 }
-
-export type GalleryJob = { id: string; status: "queued" | "processing" | "ready" | "failed" };
-export type GallerySearch = { id: string; photos: string[] };
-const galleryPath = (id: string) => `/events/${encodeURIComponent(id)}/gallery`;
-export const latestGalleryJob = (id: string) => request<{ job: GalleryJob | null }>(`${galleryPath(id)}/jobs/latest`);
-export const startGalleryIndex = (id: string, folder: string) =>
-  request<GalleryJob>(`${galleryPath(id)}/index`, {
-    method: "POST",
-    headers: { ...csrfHeaders(), "Content-Type": "application/json" },
-    body: JSON.stringify({ folder }),
-  });
-export function searchGallery(id: string, selfie: File) {
-  const data = new FormData();
-  data.append("selfie", selfie);
-  return request<GallerySearch>(`${galleryPath(id)}/search`, {
-    method: "POST",
-    headers: csrfHeaders(),
-    body: data,
-  });
-}
-export const galleryPhotoUrl = (eventId: string, searchId: string, photoId: string) =>
-  `/api/v1${galleryPath(eventId)}/searches/${encodeURIComponent(searchId)}/photos/${encodeURIComponent(photoId)}`;
 
 export type AdminEvent = {
   id: string;

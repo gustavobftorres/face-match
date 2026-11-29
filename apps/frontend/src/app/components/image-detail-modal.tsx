@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { X, Download, ExternalLink } from "lucide-react";
 import { FaceSearchMatch } from "@/lib/types";
-import { getDriveImageUrl } from "@/lib/api";
 import { CLIENT_THEMES } from "@/themes/registry";
 import { ClientThemeConfig } from "@/themes/types";
 import { modalBackdrop, modalSheet } from "@/lib/animations";
@@ -11,14 +10,14 @@ import { ImageUrlBuilder } from "./search-results-grid";
 interface ImageDetailModalProps {
   match: FaceSearchMatch | null;
   onClose: () => void;
-  imageUrlBuilder?: ImageUrlBuilder;
+  imageUrlBuilder: ImageUrlBuilder;
   theme?: ClientThemeConfig;
 }
 
 export function ImageDetailModal({
   match,
   onClose,
-  imageUrlBuilder = getDriveImageUrl,
+  imageUrlBuilder,
   theme = CLIENT_THEMES.siqui,
 }: ImageDetailModalProps) {
   const prefersReducedMotion = useReducedMotion();

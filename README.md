@@ -26,7 +26,7 @@ face-match/
 
 ### 1. Environment Variables
 Copy `.env.example`, `apps/backend/.env.example`, and `apps/frontend/.env.example` into their respective `.env.local` files:
-- Point `apps/backend/.env.local`'s `DATABASE_URL` to a least-privilege PostgreSQL runtime role (no `SUPERUSER`, no `BYPASSRLS`).
+- Point `apps/backend/.env.local`'s `DATABASE_URL` to a least-privilege PostgreSQL runtime role (no `SUPERUSER`, `BYPASSRLS` or `CREATEROLE`, not the owner of the database, schema `public` or tables, created with SQL as described in `AGENTS.md` section 3); the API and worker refuse to start otherwise. Keep the owner URL in `DATABASE_ADMIN_URL`.
 - Keep `SESSION_COOKIE_SECURE=false` only in local HTTP `*.localhost` development (`true` in production HTTPS).
 - Set `HUB_HOSTS=["localhost","127.0.0.1"]` and `APP_BASE_DOMAIN=localhost`.
 

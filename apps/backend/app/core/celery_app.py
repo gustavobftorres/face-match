@@ -1,7 +1,9 @@
 import logging
 import os
 from celery import Celery
+from celery.signals import worker_init
 from app.core.config import settings
+from app.db.runtime_role import assert_safe_runtime_role
 
 logging.basicConfig(
     level=logging.INFO,
@@ -49,3 +51,12 @@ celery_app.conf.update(
     task_soft_time_limit=360,
     task_time_limit=420,
 )
+
+
+@worker_init.connect
+def refuse_unsafe_runtime_role(**_kwargs) -> None:
+    try:
+        assert_safe_runtime_role(settings.DATABASE_URL)
+    except Exception as error:
+        logging.getLogger(__name__).critical("%s", error)
+        raise SystemExit(1) from error

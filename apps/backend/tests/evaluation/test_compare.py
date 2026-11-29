@@ -249,11 +249,15 @@ def test_test_metrics_use_asymmetric_positive_and_negative_denominators(tmp_path
                 (FaceScore(identity, score), FaceScore(other_identity, 0.1)),
             )
 
-    metrics = compare(
-        EvaluationPlan(manifest, tmp_path / "run"),
-        ResultByScanAdapter(results),
-        ResultByScanAdapter(results),
-    ).systems["candidate"].metrics
+    metrics = (
+        compare(
+            EvaluationPlan(manifest, tmp_path / "run"),
+            ResultByScanAdapter(results),
+            ResultByScanAdapter(results),
+        )
+        .systems["candidate"]
+        .metrics
+    )
 
     assert (metrics.tp, metrics.fp, metrics.fn, metrics.tn) == (3, 2, 1, 3)
     assert metrics.precision == pytest.approx(0.6)

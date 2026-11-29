@@ -100,7 +100,7 @@ async def search_public_event_faces(
         raw_target = request.target_face.split(",", 1)[1] if "," in request.target_face else request.target_face
         image_data = base64.b64decode(raw_target)
     except Exception:
-        raise HTTPException(400, "Invalid Base64 target face string")
+        raise HTTPException(400, "Invalid Base64 target face string") from None
 
     target_encodings = await run_in_threadpool(get_face_encodings, image_data)
     if not target_encodings:
@@ -202,4 +202,4 @@ async def get_public_event_image(
         if response is not None:
             await response.aclose()
         await client.aclose()
-        raise HTTPException(502, f"Failed to fetch image from Drive: {exc}")
+        raise HTTPException(502, f"Failed to fetch image from Drive: {exc}") from exc

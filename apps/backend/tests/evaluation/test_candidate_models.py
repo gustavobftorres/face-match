@@ -1,5 +1,5 @@
-from dataclasses import replace
 import hashlib
+from dataclasses import replace
 
 import pytest
 
@@ -7,8 +7,7 @@ from app.evaluation.candidate_models import AURAFACE, MODEL_ASSETS, YUNET, verif
 
 
 def test_manifest_is_revision_pinned_and_excludes_other_bundle_models():
-    assert {asset.filename for asset in MODEL_ASSETS} == {
-        "glintr100.onnx", "face_detection_yunet_2023mar.onnx"}
+    assert {asset.filename for asset in MODEL_ASSETS} == {"glintr100.onnx", "face_detection_yunet_2023mar.onnx"}
     for asset in MODEL_ASSETS:
         assert len(asset.revision) == 40
         assert asset.revision in asset.url

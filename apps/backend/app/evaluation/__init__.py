@@ -1,12 +1,10 @@
-"""Offline, reproducible comparison of face-search implementations."""
-
-from .manifest import ManifestError, load_manifest, validate_manifest
 from .face_search import DlibProductionAdapter, FaceSearchAdapter
+from .manifest import ManifestError, load_manifest, validate_manifest
 from .models import (
+    DecisionPolicy,
     EvaluationManifest,
     EvaluationMetrics,
     EvaluationPlan,
-    DecisionPolicy,
     EvaluationRun,
     FaceScore,
     MatchDecision,

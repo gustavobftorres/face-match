@@ -1,11 +1,8 @@
--- Migration role must bypass RLS to backfill existing domains. The private lookup
--- table is maintained by triggers and is never directly accessible to runtime.
 SET LOCAL row_security = off;
 CREATE TABLE public.tenant_hostname_lookup (
     hostname text PRIMARY KEY,
     tenant_id uuid NOT NULL
 );
--- Default privileges can otherwise expose this private table to existing roles.
 DO $$
 DECLARE grantee_name name;
 BEGIN

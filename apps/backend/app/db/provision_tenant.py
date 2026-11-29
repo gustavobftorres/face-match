@@ -11,7 +11,19 @@ from app.api.tenant_context import _LABEL, _RESERVED
 from app.services.branding import DEFAULT_PALETTE, PALETTES, THEME_KEYS
 from app.services.password_service import hash_password
 
-RESERVED_SLUGS = _RESERVED | {"app", "static", "assets", "cdn", "mail", "staging", "dev", "test", "root", "support", "status"}
+RESERVED_SLUGS = _RESERVED | {
+    "app",
+    "static",
+    "assets",
+    "cdn",
+    "mail",
+    "staging",
+    "dev",
+    "test",
+    "root",
+    "support",
+    "status",
+}
 _SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 _EMAIL = re.compile(r'^[^@\s,;<>()\[\]\\"]{1,64}@[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?\.[a-z]{2,}$')
 
@@ -31,7 +43,9 @@ def validate(name: str, slug: str, hostname: str, owner_email: str) -> tuple[str
         or any(not _LABEL.fullmatch(label) for label in labels)
         or labels[0] in RESERVED_SLUGS
     ):
-        raise ValueError("hostname must be a lowercase DNS name with at least two labels and a non-reserved first label")
+        raise ValueError(
+            "hostname must be a lowercase DNS name with at least two labels and a non-reserved first label"
+        )
     email = owner_email.strip().lower()
     if len(email) > 254 or not _EMAIL.fullmatch(email):
         raise ValueError("owner email is invalid")
@@ -58,14 +72,16 @@ def provision(
         try:
             existing_tenant_id = str(UUID(existing_tenant_id))
         except ValueError:
-            raise ValueError("existing tenant id must be a UUID")
+            raise ValueError("existing tenant id must be a UUID") from None
     resolved_theme = theme_key if theme_key in THEME_KEYS else "custom"
     resolved_palette = resolved_theme if resolved_theme in PALETTES else DEFAULT_PALETTE
     password_hash = hash_password(owner_password) if owner_password else None
 
     with psycopg.connect(database_url) as conn:
         with conn.transaction():
-            flags = conn.execute("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user").fetchone()
+            flags = conn.execute(
+                "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user"
+            ).fetchone()
             if not flags or not flags[0]:
                 raise ValueError("provisioning requires the migration-owner role (superuser or BYPASSRLS)")
             conn.execute("SELECT pg_advisory_xact_lock(759346183)")
@@ -88,13 +104,16 @@ def provision(
                 if confirmed and existing_tenant_id != tenant_id_text:
                     raise ValueError("existing tenant id does not match the tenant with this slug")
                 if not confirmed:
-                    live = domain and conn.execute(
-                        """SELECT 1 FROM tenant_invitations i WHERE i.tenant_id = %s AND i.email = %s
+                    live = (
+                        domain
+                        and conn.execute(
+                            """SELECT 1 FROM tenant_invitations i WHERE i.tenant_id = %s AND i.email = %s
                                AND i.claimed_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now()
                            UNION ALL SELECT 1 FROM tenant_memberships m JOIN users u ON u.id = m.user_id
                                WHERE m.tenant_id = %s AND m.role = 'owner' AND lower(u.email) = %s""",
-                        (tenant_id, owner_email, tenant_id, owner_email),
-                    ).fetchone()
+                            (tenant_id, owner_email, tenant_id, owner_email),
+                        ).fetchone()
+                    )
                     if not live:
                         raise ValueError(
                             "slug already exists; this would add a hostname or owner, or revive an expired, revoked or "
@@ -109,7 +128,10 @@ def provision(
                         "owner_invited": False,
                     }
             if not domain:
-                conn.execute("INSERT INTO tenant_domains (id, tenant_id, hostname) VALUES (%s, %s, %s)", (uuid4(), tenant_id, hostname))
+                conn.execute(
+                    "INSERT INTO tenant_domains (id, tenant_id, hostname) VALUES (%s, %s, %s)",
+                    (uuid4(), tenant_id, hostname),
+                )
             has_theme_columns = bool(
                 conn.execute(
                     """SELECT 1 FROM information_schema.columns
@@ -218,7 +240,7 @@ def main(argv=None) -> int:
             owner_password=args.owner_password,
         )
     except (ValueError, KeyError) as error:
-        print(f'error: {error if isinstance(error, ValueError) else "DATABASE_URL is required"}', file=sys.stderr)
+        print(f"error: {error if isinstance(error, ValueError) else 'DATABASE_URL is required'}", file=sys.stderr)
         return 1
     print(result)
     return 0

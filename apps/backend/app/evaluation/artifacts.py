@@ -18,9 +18,7 @@ def write_run_bundle(run: EvaluationRun, manifest: EvaluationManifest) -> None:
     output_dir.parent.mkdir(parents=True, exist_ok=True)
     if output_dir.exists():
         raise FileExistsError(f"evaluation output already exists: {output_dir}")
-    staging_dir = Path(
-        tempfile.mkdtemp(dir=output_dir.parent, prefix=f".{output_dir.name}.")
-    )
+    staging_dir = Path(tempfile.mkdtemp(dir=output_dir.parent, prefix=f".{output_dir.name}."))
     try:
         _write_bundle_files(run, manifest, staging_dir)
         _fsync_directory(staging_dir)
@@ -31,12 +29,8 @@ def write_run_bundle(run: EvaluationRun, manifest: EvaluationManifest) -> None:
         raise
 
 
-def _write_bundle_files(
-    run: EvaluationRun, manifest: EvaluationManifest, output_dir: Path
-) -> None:
-    system_summary = {
-        role: {"name": system.name} for role, system in run.systems.items()
-    }
+def _write_bundle_files(run: EvaluationRun, manifest: EvaluationManifest, output_dir: Path) -> None:
+    system_summary = {role: {"name": system.name} for role, system in run.systems.items()}
     _write_json(
         output_dir / "run.json",
         {
@@ -64,8 +58,9 @@ def _write_bundle_files(
                 "policy": system.decision_policy.policy,
                 "comparator": system.decision_policy.comparator,
                 "score_semantics": system.decision_policy.score_semantics,
-                "distance_threshold": (system.decision_policy.threshold
-                                       if system.decision_policy.policy == "production_distance" else None),
+                "distance_threshold": (
+                    system.decision_policy.threshold if system.decision_policy.policy == "production_distance" else None
+                ),
                 "threshold_source": system.decision_policy.source,
                 "calibrated_on": "calibration" if system.decision_policy.policy == "calibrate_f1" else None,
                 "frozen_on": "test",
@@ -95,10 +90,7 @@ def _write_bundle_files(
         {
             "split": "test",
             "evaluation_mode": run.evaluation_mode,
-            "systems": {
-                role: {"name": system.name, **asdict(system.metrics)}
-                for role, system in run.systems.items()
-            },
+            "systems": {role: {"name": system.name, **asdict(system.metrics)} for role, system in run.systems.items()},
         },
     )
     _write_ndjson(output_dir / "timings.ndjson", timing_rows)
@@ -152,16 +144,12 @@ def _write_json(path: Path, value: Any) -> None:
 
 
 def _write_ndjson(path: Path, rows: list[dict[str, Any]]) -> None:
-    text = "".join(
-        json.dumps(row, sort_keys=True, allow_nan=False) + "\n" for row in rows
-    )
+    text = "".join(json.dumps(row, sort_keys=True, allow_nan=False) + "\n" for row in rows)
     _atomic_write(path, text)
 
 
 def _atomic_write(path: Path, text: str) -> None:
-    descriptor, temporary_name = tempfile.mkstemp(
-        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", text=True
-    )
+    descriptor, temporary_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", text=True)
     temporary_path = Path(temporary_name)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:

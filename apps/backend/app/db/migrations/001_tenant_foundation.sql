@@ -1,4 +1,3 @@
--- Applied by a migration owner; runtime roles must not own these tables or bypass RLS.
 CREATE TABLE users (
     id uuid PRIMARY KEY,
     google_subject text NOT NULL UNIQUE CHECK (length(google_subject) > 0),
@@ -50,7 +49,6 @@ CREATE TABLE event_participations (
     FOREIGN KEY (tenant_id, event_id) REFERENCES events(tenant_id, id)
 );
 
--- Missing/empty context evaluates to NULL and denies access, including writes.
 CREATE FUNCTION current_tenant_id() RETURNS uuid LANGUAGE sql STABLE AS $$
     SELECT nullif(current_setting('app.tenant_id', true), '')::uuid
 $$;

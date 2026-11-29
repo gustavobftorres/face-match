@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Callable, Sequence
 
 from .models import FaceScore, ReferenceImage, Scan, SearchResult
 
@@ -12,8 +12,6 @@ Distance = Callable[[Encoding, Encoding], float]
 
 
 class FaceSearchAdapter:
-    """Expose face-search similarity scores without making match decisions."""
-
     def __init__(
         self,
         name: str = "face-search",
@@ -26,9 +24,7 @@ class FaceSearchAdapter:
         self._distance = distance or _default_distance
         self._reference_cache: dict[Path, tuple[Encoding, ...]] = {}
 
-    def search(
-        self, gallery: Sequence[ReferenceImage], scan: Scan
-    ) -> SearchResult:
+    def search(self, gallery: Sequence[ReferenceImage], scan: Scan) -> SearchResult:
         try:
             unknown = tuple(self._encoder(scan.path.read_bytes()))
             if not unknown:
@@ -49,9 +45,7 @@ class FaceSearchAdapter:
                 FaceScore(
                     identity_id=identity_id,
                     score=max(
-                        1.0 - self._distance(known, observed)
-                        for known in known_encodings
-                        for observed in unknown
+                        1.0 - self._distance(known, observed) for known in known_encodings for observed in unknown
                     ),
                 )
                 for identity_id, known_encodings in sorted(by_identity.items())
@@ -65,12 +59,6 @@ class FaceSearchAdapter:
 
 
 class DlibProductionAdapter(FaceSearchAdapter):
-    """Production's first reference encoding and any scan face, as -distance.
-
-    Negating the distance preserves the strict 0.6 boundary exactly; subtracting
-    it from one can round adjacent floats to the same similarity score.
-    """
-
     score_semantics = "negative_distance"
 
     def __init__(self, name: str = "dlib-production", **options) -> None:
@@ -92,13 +80,15 @@ class DlibProductionAdapter(FaceSearchAdapter):
                     self._reference_cache[reference.path] = encodings
                 if not encodings:
                     raise ValueError(f"reference image has no face: {reference.id}")
-                scores.append(FaceScore(reference.identity_id, max(
-                    -float(self._distance(encodings[0], observed)) for observed in unknown
-                )))
+                scores.append(
+                    FaceScore(
+                        reference.identity_id,
+                        max(-float(self._distance(encodings[0], observed)) for observed in unknown),
+                    )
+                )
             return SearchResult(True, tuple(scores), score_semantics=self.score_semantics)
         except Exception as exc:
-            return SearchResult(False, error=f"{type(exc).__name__}: {exc}",
-                                score_semantics=self.score_semantics)
+            return SearchResult(False, error=f"{type(exc).__name__}: {exc}", score_semantics=self.score_semantics)
 
 
 def _default_encoder(content: bytes) -> Sequence[Encoding]:

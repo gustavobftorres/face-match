@@ -1,20 +1,20 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from math import inf, isfinite
 from time import perf_counter_ns
-from typing import Protocol, Sequence
+from typing import Protocol
 from uuid import uuid4
 
 from .artifacts import write_run_bundle
 from .manifest import validate_manifest
-from .provenance import collect_provenance
 from .models import (
-    EvaluationPlan,
-    EvaluationMetrics,
-    EvaluationRun,
     DecisionPolicy,
+    EvaluationMetrics,
+    EvaluationPlan,
+    EvaluationRun,
     FaceScore,
     MatchDecision,
     ReferenceImage,
@@ -22,18 +22,17 @@ from .models import (
     SearchResult,
     SystemRun,
 )
+from .provenance import collect_provenance
 
 
 class SearchAdapter(Protocol):
     name: str
 
-    def search(
-        self, gallery: Sequence[ReferenceImage], scan: Scan
-    ) -> SearchResult: ...
+    def search(self, gallery: Sequence[ReferenceImage], scan: Scan) -> SearchResult: ...
 
 
 class AdapterOutputError(ValueError):
-    """A search adapter returned data outside the score-only contract."""
+    pass
 
 
 def compare(
@@ -45,35 +44,28 @@ def compare(
 
 
 def evaluate_baseline(plan: EvaluationPlan, baseline: SearchAdapter) -> EvaluationRun:
-    """Evaluate one baseline with real per-scan timings and no candidate run."""
     return _evaluate(plan, (("baseline", baseline),))
 
 
-def _evaluate(
-    plan: EvaluationPlan, adapters: tuple[tuple[str, SearchAdapter], ...]
-) -> EvaluationRun:
+def _evaluate(plan: EvaluationPlan, adapters: tuple[tuple[str, SearchAdapter], ...]) -> EvaluationRun:
     validate_manifest(plan.manifest, mode=plan.mode)
     provenance = collect_provenance(plan, adapters)
-    calibration_scans = tuple(
-        scan for scan in plan.manifest.scans if scan.split == "calibration"
-    )
+    calibration_scans = tuple(scan for scan in plan.manifest.scans if scan.split == "calibration")
     test_scans = tuple(scan for scan in plan.manifest.scans if scan.split == "test")
     observations_by_role: dict[str, list[_Observation]] = {}
     thresholds: dict[str, float] = {}
     for role, adapter in adapters:
         policy = getattr(plan, role)
-        observations_by_role[role] = [
-            _observe(plan, adapter, scan, policy) for scan in calibration_scans
-        ]
+        observations_by_role[role] = [_observe(plan, adapter, scan, policy) for scan in calibration_scans]
         thresholds[role] = (
-            -float(policy.threshold) if policy.policy == "production_distance"
-            else float(policy.threshold) if policy.policy == "fixed_similarity"
+            -float(policy.threshold)
+            if policy.policy == "production_distance"
+            else float(policy.threshold)
+            if policy.policy == "fixed_similarity"
             else _calibrate_threshold(observations_by_role[role])
         )
     for role, adapter in adapters:
-        observations_by_role[role].extend(
-            _observe(plan, adapter, scan, getattr(plan, role)) for scan in test_scans
-        )
+        observations_by_role[role].extend(_observe(plan, adapter, scan, getattr(plan, role)) for scan in test_scans)
 
     systems = {}
     for role, adapter in adapters:
@@ -101,20 +93,15 @@ def _evaluate(
     return run
 
 
-def _observe(
-    plan: EvaluationPlan, adapter: SearchAdapter, scan: Scan, policy: DecisionPolicy
-) -> _Observation:
-    gallery = tuple(
-        reference
-        for reference in plan.manifest.references
-        if reference.split == scan.split
-    )
+def _observe(plan: EvaluationPlan, adapter: SearchAdapter, scan: Scan, policy: DecisionPolicy) -> _Observation:
+    gallery = tuple(reference for reference in plan.manifest.references if reference.split == scan.split)
     started = perf_counter_ns()
     try:
         result = adapter.search(gallery, scan)
     except Exception as exc:
-        result = SearchResult(has_face=False, error=f"{type(exc).__name__}: {exc}",
-                              score_semantics=policy.score_semantics)
+        result = SearchResult(
+            has_face=False, error=f"{type(exc).__name__}: {exc}", score_semantics=policy.score_semantics
+        )
     _validate_adapter_output(result, gallery, policy.score_semantics)
     latency_ms = (perf_counter_ns() - started) / 1_000_000
     return _Observation(scan, result, latency_ms)
@@ -129,9 +116,7 @@ def _validate_adapter_output(
         raise AdapterOutputError(f"score semantics must be {score_semantics}")
     if not isinstance(result.has_face, bool):
         raise AdapterOutputError("has_face must be a boolean")
-    if not isinstance(result.scores, tuple) or not all(
-        isinstance(score, FaceScore) for score in result.scores
-    ):
+    if not isinstance(result.scores, tuple) or not all(isinstance(score, FaceScore) for score in result.scores):
         raise AdapterOutputError("scores must be a tuple of FaceScore values")
     if result.error is not None:
         if not isinstance(result.error, str) or not result.error.strip():
@@ -147,9 +132,7 @@ def _validate_adapter_output(
         if not isinstance(score.identity_id, str) or not score.identity_id:
             raise AdapterOutputError("score identity must be a non-empty string")
         if score.identity_id not in gallery_identities:
-            raise AdapterOutputError(
-                f"score identity is not present in the gallery: {score.identity_id}"
-            )
+            raise AdapterOutputError(f"score identity is not present in the gallery: {score.identity_id}")
         if score.identity_id in score_identities:
             raise AdapterOutputError(f"duplicate score identity: {score.identity_id}")
         score_identities.add(score.identity_id)
@@ -160,9 +143,7 @@ def _validate_adapter_output(
     if result.has_face and score_identities != gallery_identities:
         missing = gallery_identities - score_identities
         suffix = f"; missing: {', '.join(sorted(missing))}" if missing else ""
-        raise AdapterOutputError(
-            "has_face=True requires exactly one score per Gallery identity" + suffix
-        )
+        raise AdapterOutputError("has_face=True requires exactly one score per Gallery identity" + suffix)
 
 
 @dataclass(frozen=True)
@@ -192,9 +173,7 @@ def _calibrate_threshold(observations: Sequence[_Observation]) -> float:
                 continue
             expected = set(item.scan.expected_identity_ids)
             predicted = {
-                score.identity_id
-                for score in item.result.scores
-                if item.result.has_face and score.score >= threshold
+                score.identity_id for score in item.result.scores if item.result.has_face and score.score >= threshold
             }
             if expected:
                 if expected & predicted:
@@ -223,7 +202,8 @@ def _decide(observation: _Observation, threshold: float, policy: DecisionPolicy)
         predicted = ()
     else:
         predicted = tuple(
-            score.identity_id for score in result.scores
+            score.identity_id
+            for score in result.scores
             if (score.score > threshold if policy.comparator == ">" else score.score >= threshold)
         )
         status = "match" if predicted else "no_match"

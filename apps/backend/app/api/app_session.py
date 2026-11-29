@@ -72,7 +72,7 @@ def verify_google_token(token: str):
     try:
         claims = id_token.verify_oauth2_token(token, google_requests.Request(), settings.GOOGLE_CLIENT_ID)
     except (ValueError, GoogleAuthError):
-        raise HTTPException(401, "Invalid identity token")
+        raise HTTPException(401, "Invalid identity token") from None
     if claims.get("iss") not in ("accounts.google.com", "https://accounts.google.com") or not claims.get("sub"):
         raise HTTPException(401, "Invalid identity token")
     return claims
@@ -101,7 +101,9 @@ def clear_cookie(response: Response, key: str, httponly: bool = True):
 
 
 @router.post("/session/challenge")
-def challenge(request: Request, response: Response, tid: UUID = Depends(tenant_id), host: str = Depends(canonical_host)):
+def challenge(
+    request: Request, response: Response, tid: UUID = Depends(tenant_id), host: str = Depends(canonical_host)
+):
     check_origin(request)
     nonce = secrets.token_urlsafe(32)
     with tenant_session(settings.DATABASE_URL, tid) as conn:
@@ -145,7 +147,11 @@ def login(
     claims = verifier(body.id_token)
     if not isinstance(claims.get("nonce"), str) or not hmac.compare_digest(claims["nonce"], nonce):
         raise HTTPException(401, "Invalid login challenge")
-    verified_email = claims.get("email").strip().lower() if claims.get("email_verified") is True and isinstance(claims.get("email"), str) else None
+    verified_email = (
+        claims.get("email").strip().lower()
+        if claims.get("email_verified") is True and isinstance(claims.get("email"), str)
+        else None
+    )
     display_name = claims.get("name")
     token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     with tenant_session(settings.DATABASE_URL, tid) as conn:

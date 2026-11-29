@@ -7,7 +7,6 @@ from app.api.app_session import tenant_id as session_tenant_id
 from app.api.tenant_context import tenant_id_for_host
 from app.main import app
 
-
 RETIRED_LEGACY_ROUTES = [
     ("GET", "/api/v1/folders"),
     ("GET", "/api/v1/folders/abc123"),

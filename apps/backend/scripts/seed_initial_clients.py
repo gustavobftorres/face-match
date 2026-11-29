@@ -1,6 +1,5 @@
 import argparse
 import os
-import pathlib
 import sys
 from uuid import UUID, uuid4
 

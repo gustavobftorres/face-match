@@ -2,9 +2,9 @@ import asyncio
 import logging
 import os
 import uuid
+from collections.abc import Callable, Iterable
 from io import BytesIO
 from pathlib import Path
-from typing import Callable, Dict, Iterable, Optional
 
 import httpx
 from PIL import Image, ImageOps
@@ -13,12 +13,12 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-IMAGE_VARIANT_WIDTHS: Dict[str, int] = {
+IMAGE_VARIANT_WIDTHS: dict[str, int] = {
     "thumb": 480,
     "preview": 1080,
 }
 
-IMAGE_CACHE_HEADERS: Dict[str, str] = {
+IMAGE_CACHE_HEADERS: dict[str, str] = {
     "Cache-Control": "public, max-age=604800, immutable",
 }
 
@@ -26,8 +26,8 @@ IMAGE_CACHE_HEADERS: Dict[str, str] = {
 class ImageCacheService:
     def __init__(self, cache_dir: str = settings.THUMBNAIL_CACHE_DIR):
         self.cache_dir = Path(cache_dir)
-        self._client: Optional[httpx.AsyncClient] = None
-        self._locks: Dict[tuple[str, str], asyncio.Lock] = {}
+        self._client: httpx.AsyncClient | None = None
+        self._locks: dict[tuple[str, str], asyncio.Lock] = {}
 
     def get_cache_path(self, file_id: str, variant: str) -> Path:
         return self.cache_dir / variant / f"{file_id}.jpg"
@@ -66,9 +66,7 @@ class ImageCacheService:
         os.replace(tmp_path, target)
         return target
 
-    def cache_thumbnail_from_bytes(
-        self, file_id: str, raw_bytes: bytes, variant: str = "thumb"
-    ) -> Optional[Path]:
+    def cache_thumbnail_from_bytes(self, file_id: str, raw_bytes: bytes, variant: str = "thumb") -> Path | None:
         max_width = IMAGE_VARIANT_WIDTHS.get(variant)
         if max_width is None or not raw_bytes:
             return None
@@ -82,8 +80,8 @@ class ImageCacheService:
     async def _fetch_candidate_image(
         self,
         url: str,
-        headers: Optional[Dict[str, str]] = None,
-    ) -> Optional[tuple[bytes, str]]:
+        headers: dict[str, str] | None = None,
+    ) -> tuple[bytes, str] | None:
         client = self.get_http_client()
         try:
             response = await client.get(url, headers=headers)
@@ -100,8 +98,8 @@ class ImageCacheService:
         self,
         file_id: str,
         variant: str,
-        access_token: Optional[str] = None,
-    ) -> Optional[bytes]:
+        access_token: str | None = None,
+    ) -> bytes | None:
         width = IMAGE_VARIANT_WIDTHS[variant]
         if access_token:
             api_url = settings.DRIVE_API_FILE_MEDIA_URL.format(file_id=file_id)
@@ -136,8 +134,8 @@ class ImageCacheService:
         self,
         file_id: str,
         variant: str,
-        access_token: Optional[str] = None,
-    ) -> Optional[Path]:
+        access_token: str | None = None,
+    ) -> Path | None:
         if variant not in IMAGE_VARIANT_WIDTHS:
             return None
         cache_path = self.get_cache_path(file_id, variant)
@@ -168,17 +166,13 @@ class ImageCacheService:
     async def prewarm_variants(
         self,
         file_ids: Iterable[str],
-        token_resolver: Callable[[str], Optional[str]],
+        token_resolver: Callable[[str], str | None],
         variant: str = "thumb",
         concurrency: int = 8,
     ) -> None:
         if variant not in IMAGE_VARIANT_WIDTHS:
             return
-        pending = [
-            fid
-            for fid in dict.fromkeys(file_ids)
-            if not (self.get_cache_path(fid, variant).is_file())
-        ]
+        pending = [fid for fid in dict.fromkeys(file_ids) if not (self.get_cache_path(fid, variant).is_file())]
         if not pending:
             return
 

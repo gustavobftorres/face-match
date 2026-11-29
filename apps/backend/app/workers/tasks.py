@@ -5,13 +5,13 @@ import numpy as np
 import logging
 import math
 import uuid
-from io import BytesIO
 from typing import Optional
 from celery import Task
 from celery.exceptions import SoftTimeLimitExceeded, Retry
 from app.core.celery_app import celery_app
 from app.core.config import settings
 from app.services.ai_service import get_face_encodings, compare_faces
+from app.services.drive_service import download_drive_file as download_file
 from app.services.embedding_store import embedding_store
 from app.services.image_cache_service import image_cache_service
 
@@ -19,7 +19,6 @@ logger = logging.getLogger(__name__)
 
 redis_text_client = redis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
 
-DOWNLOAD_TIMEOUT = httpx.Timeout(connect=15.0, read=120.0, write=15.0, pool=15.0)
 MAX_RETRIES = 3
 MAX_COORDINATION_RETRIES = 3
 SCAN_STATUS_TTL = 3600
@@ -247,24 +246,6 @@ def fail_scan(scan_id: str, error: str):
         payload,
         SCAN_STATUS_TTL,
     )
-
-def download_file(file_id: str, access_token: Optional[str] = None) -> bytes:
-    if access_token:
-        headers = {"Authorization": f"Bearer {access_token}"}
-        download_url = settings.DRIVE_API_FILE_MEDIA_URL.format(file_id=file_id)
-    else:
-        headers = {}
-        download_url = settings.DRIVE_PUBLIC_DOWNLOAD_URL.format(file_id=file_id)
-    buffer = BytesIO()
-    with httpx.stream("GET", download_url, headers=headers, follow_redirects=True, timeout=DOWNLOAD_TIMEOUT) as response:
-        response.raise_for_status()
-        content_type = response.headers.get("content-type", "").lower()
-        if content_type.startswith("text/html"):
-            raise ValueError(f"Unexpected HTML response when downloading Drive file {file_id}")
-        for chunk in response.iter_bytes():
-            buffer.write(chunk)
-    return buffer.getvalue()
-
 
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 FOLDER_INDEX_TTL = 86400

@@ -5,7 +5,17 @@ import numpy as np
 
 from app.core.config import settings
 from app.db.session import tenant_session
-from app.services.postgres_embedding_store import compute_confidence, vector_to_pg_literal
+
+
+def vector_to_pg_literal(encoding: np.ndarray) -> str:
+    arr = np.asarray(encoding, dtype=np.float64).ravel()
+    return "[" + ",".join(repr(float(v)) for v in arr) + "]"
+
+
+def compute_confidence(distance: float, tolerance: float) -> float:
+    if tolerance <= 0:
+        return 1.0 if distance <= 0 else 0.0
+    return max(0.0, round(float(1.0 - (distance / tolerance) * 0.45), 3))
 
 
 class EventFaceStore:

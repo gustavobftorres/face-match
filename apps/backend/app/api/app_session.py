@@ -265,12 +265,16 @@ def current_session(response: Response, auth=Depends(authenticated)):
     }
 
 
+def require_csrf(request: Request, auth) -> None:
+    check_origin(request)
+    value = request.headers.get("x-csrf-token", "")
+    if not value or len(value) > 128 or not hmac.compare_digest(digest(value), auth[2]):
+        raise HTTPException(403, "Invalid CSRF token")
+
+
 @router.delete("/session", status_code=204)
 def logout(request: Request, response: Response, auth=Depends(authenticated)):
-    check_origin(request)
-    csrf = request.headers.get("x-csrf-token", "")
-    if len(csrf) > 128 or not csrf or not hmac.compare_digest(digest(csrf), auth[2]):
-        raise HTTPException(403, "Invalid CSRF token")
+    require_csrf(request, auth)
     with tenant_session(settings.DATABASE_URL, auth[0]) as conn:
         conn.execute("UPDATE app_sessions SET revoked_at = now() WHERE token_hash = %s", (digest(auth[3]),))
     clear_cookie(response, session_cookie_name(), httponly=True)

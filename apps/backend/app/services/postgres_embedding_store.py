@@ -9,10 +9,7 @@ import numpy as np
 import psycopg
 from psycopg_pool import ConnectionPool
 
-
-def vector_to_pg_literal(encoding: np.ndarray) -> str:
-    arr = np.asarray(encoding, dtype=np.float64).ravel()
-    return "[" + ",".join(repr(float(v)) for v in arr) + "]"
+from app.services.event_face_store import compute_confidence, vector_to_pg_literal
 
 
 def pg_literal_to_vector(value: Union[str, Sequence[float], np.ndarray]) -> np.ndarray:
@@ -24,12 +21,6 @@ def pg_literal_to_vector(value: Union[str, Sequence[float], np.ndarray]) -> np.n
             return np.array([], dtype=np.float64)
         return np.fromstring(stripped, sep=",", dtype=np.float64)
     return np.asarray(value, dtype=np.float64)
-
-
-def compute_confidence(distance: float, tolerance: float) -> float:
-    if tolerance <= 0:
-        return 1.0 if distance <= 0 else 0.0
-    return max(0.0, round(float(1.0 - (distance / tolerance) * 0.45), 3))
 
 
 def _row_to_folder(row: Sequence[Any]) -> Dict[str, Any]:

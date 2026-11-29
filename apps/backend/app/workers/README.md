@@ -3,16 +3,16 @@
 Celery task definitions for asynchronous Google Drive indexing and face encoding.
 
 ## Architecture
-- `event_drive_tasks.py` — Multi-tenant `events.index_drive_file` task that downloads Drive images (public or OAuth), writes local `480px` JPEG thumbnails to `image_cache_service`, extracts 128-d face vectors, persists them into RLS-protected `public.event_faces` via `event_face_store`, and tracks deduplicated Redis completion counters (`event_processed:<event_id>` / `event_remaining:<event_id>`) before marking `events.index_status = 'ready'`.
+- `event_drive_tasks.py` — Multi-tenant `events.index_drive_file` task that downloads Drive images (public or OAuth), writes local `480px` JPEG thumbnails to `image_cache_service`, extracts 128-d face vectors, persists them into RLS-protected `public.event_faces` via `event_face_store`, and tracks deduplicated Redis completion counters (TTL `EVENT_INDEX_TTL`, retrying `RETRYABLE_STATUS_CODES`) (`event_processed:<event_id>` / `event_remaining:<event_id>`) before marking `events.index_status = 'ready'`.
 - `gallery_tasks.py` — Legacy preliminary `gallery.index_event` and `gallery.recover_pending` tasks.
-- `tasks.py` — Shared `download_file` helper, retry constants, and legacy real-time scan tasks (`process_image`, `index_drive_file`).
+- `tasks.py` — Legacy real-time scan tasks (`process_image`, `index_drive_file`).
 
 ## Data Flow (Multi-Tenant Event Drive Indexing)
 
 ```
 POST /api/v1/admin/events/{event_id}/drive (authenticated client)
   -> Celery Queue: events.index_drive_file(tenant_id, event_id, file_id, ...)
-  -> download_file() [streaming with retries]
+  -> drive_service.download_drive_file() [streaming with retries]
   -> image_cache_service.cache_thumbnail_from_bytes()
   -> get_face_encodings() [128-d face vectors]
   -> event_face_store.save_event_face_encodings() [tenant_session + RLS]

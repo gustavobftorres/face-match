@@ -1,5 +1,4 @@
 """New event gallery routes; independent of the legacy public Drive index."""
-import hmac
 from uuid import UUID, uuid4
 from io import BytesIO
 from PIL import Image, UnidentifiedImageError
@@ -7,7 +6,7 @@ from PIL import Image, UnidentifiedImageError
 import psycopg
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel
-from app.api.app_session import authenticated, check_origin, digest
+from app.api.app_session import authenticated, require_csrf
 from app.core.config import settings
 from app.db.session import tenant_session
 from app.db.gallery_lock import lock_gallery
@@ -15,13 +14,6 @@ from app.services.drive_service import extract_folder_id
 from app.workers.gallery_tasks import index_event
 
 router = APIRouter()
-
-
-def require_csrf(request, auth):
-    check_origin(request)
-    value = request.headers.get('x-csrf-token', '')
-    if not value or len(value) > 128 or not hmac.compare_digest(digest(value), auth[2]):
-        raise HTTPException(403, 'Invalid CSRF token')
 
 
 def allowed(conn, eid, uid, admin_only=False):

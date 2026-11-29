@@ -1,5 +1,5 @@
-from pathlib import Path
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -228,17 +228,13 @@ expected_identities = ["bob"]
         ("scan_typo", "unknown scan fields: expected_identity"),
     ],
 )
-def test_load_manifest_rejects_unknown_or_missing_schema_fields(
-    tmp_path: Path, mutation: str, message: str
-) -> None:
+def test_load_manifest_rejects_unknown_or_missing_schema_fields(tmp_path: Path, mutation: str, message: str) -> None:
     media = tmp_path / "media"
     media.mkdir()
     for name in ("alice.ref", "bob.ref", "cal.scan", "test.scan"):
         (media / name).write_bytes(name.encode())
     top_extra = mutation if mutation.startswith("mystery") else ""
-    reference_identity = (
-        'identitiy = "alice"' if mutation == "reference_typo" else 'identity = "alice"'
-    )
+    reference_identity = 'identitiy = "alice"' if mutation == "reference_typo" else 'identity = "alice"'
     expected_line = {
         "missing_expected": "",
         "scan_typo": 'expected_identity = ["bob"]',

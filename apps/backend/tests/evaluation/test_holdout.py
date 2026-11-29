@@ -4,11 +4,17 @@ from dataclasses import replace
 import pytest
 
 from app.evaluation import (
-    DecisionPolicy, EvaluationManifest, EvaluationPlan, FaceScore,
-    ReferenceImage, Scan, SearchResult, compare, load_manifest,
+    DecisionPolicy,
+    EvaluationManifest,
+    EvaluationPlan,
+    FaceScore,
+    ReferenceImage,
+    Scan,
+    SearchResult,
+    compare,
+    load_manifest,
 )
-from app.evaluation.manifest import ManifestError
-from app.evaluation.manifest import validate_manifest
+from app.evaluation.manifest import ManifestError, validate_manifest
 
 
 def holdout(tmp_path):
@@ -17,9 +23,14 @@ def holdout(tmp_path):
     return EvaluationManifest(
         tmp_path,
         (ReferenceImage("target-ref", "target", tmp_path / "reference", "test"),),
-        tuple(Scan(name, tmp_path / name, "test", expected) for name, expected in (
-            ("positive", ("target",)), ("boundary", ("target",)), ("negative", ()),
-        )),
+        tuple(
+            Scan(name, tmp_path / name, "test", expected)
+            for name, expected in (
+                ("positive", ("target",)),
+                ("boundary", ("target",)),
+                ("negative", ()),
+            )
+        ),
     )
 
 
@@ -38,8 +49,7 @@ class DistanceAdapter:
 
 def test_test_only_fixed_policy_evaluates_holdout_with_strict_boundary(tmp_path):
     policy = DecisionPolicy("production_distance")
-    plan = EvaluationPlan(holdout(tmp_path), tmp_path / "run", baseline=policy,
-                          candidate=policy, mode="test_only")
+    plan = EvaluationPlan(holdout(tmp_path), tmp_path / "run", baseline=policy, candidate=policy, mode="test_only")
     baseline, candidate = DistanceAdapter(), DistanceAdapter()
     run = compare(plan, baseline, candidate)
     assert baseline.seen == candidate.seen == ["positive", "boundary", "negative"]
@@ -89,8 +99,9 @@ def test_default_plan_still_requires_calibration_scans(tmp_path):
     adapter = DistanceAdapter()
     policy = DecisionPolicy("production_distance")
     with pytest.raises(ManifestError, match="calibration and test scans"):
-        compare(EvaluationPlan(holdout(tmp_path), tmp_path / "run", baseline=policy,
-                               candidate=policy), adapter, adapter)
+        compare(
+            EvaluationPlan(holdout(tmp_path), tmp_path / "run", baseline=policy, candidate=policy), adapter, adapter
+        )
     assert adapter.seen == []
 
 
@@ -99,7 +110,7 @@ def test_cli_explicit_test_only_config(tmp_path):
 
     manifest_file(tmp_path)
     config = tmp_path / "evaluation.toml"
-    config.write_text('''manifest = "manifest.toml"
+    config.write_text("""manifest = "manifest.toml"
 output_dir = "run"
 mode = "test_only"
 [baseline]
@@ -108,7 +119,7 @@ policy = "production_distance"
 [candidate]
 factory = "test_holdout:DistanceAdapter"
 policy = "production_distance"
-''')
+""")
     assert main(["--config", str(config)]) == 0
     assert json.loads((tmp_path / "run/run.json").read_text())["evaluation_mode"] == "test_only"
 
@@ -117,13 +128,21 @@ policy = "production_distance"
 def test_test_only_rejects_calibration_media(tmp_path, item):
     manifest = holdout(tmp_path)
     if item == "reference":
-        manifest = replace(manifest, references=(
-            *manifest.references, replace(manifest.references[0], id="cal-ref", identity_id="other", split="calibration"),
-        ))
+        manifest = replace(
+            manifest,
+            references=(
+                *manifest.references,
+                replace(manifest.references[0], id="cal-ref", identity_id="other", split="calibration"),
+            ),
+        )
     else:
-        manifest = replace(manifest, scans=(
-            *manifest.scans, replace(manifest.scans[-1], id="cal-scan", split="calibration"),
-        ))
+        manifest = replace(
+            manifest,
+            scans=(
+                *manifest.scans,
+                replace(manifest.scans[-1], id="cal-scan", split="calibration"),
+            ),
+        )
     with pytest.raises(ManifestError, match="only test references and scans"):
         validate_manifest(manifest, mode="test_only")
 
@@ -148,13 +167,26 @@ def test_test_only_labels_do_not_change_threshold_or_predictions(tmp_path):
     manifest = holdout(tmp_path)
     policy = DecisionPolicy("production_distance")
     runs = []
-    for index, scans in enumerate((manifest.scans, tuple(
-        replace(scan, expected_identity_ids=() if scan.expected_identity_ids else ("target",))
-        for scan in manifest.scans
-    ))):
-        run = compare(EvaluationPlan(replace(manifest, scans=scans), tmp_path / f"run-{index}",
-                                     baseline=policy, candidate=policy, mode="test_only"),
-                      DistanceAdapter(), DistanceAdapter())
+    for index, scans in enumerate(
+        (
+            manifest.scans,
+            tuple(
+                replace(scan, expected_identity_ids=() if scan.expected_identity_ids else ("target",))
+                for scan in manifest.scans
+            ),
+        )
+    ):
+        run = compare(
+            EvaluationPlan(
+                replace(manifest, scans=scans),
+                tmp_path / f"run-{index}",
+                baseline=policy,
+                candidate=policy,
+                mode="test_only",
+            ),
+            DistanceAdapter(),
+            DistanceAdapter(),
+        )
         runs.append(run.systems["baseline"])
     assert runs[0].threshold == runs[1].threshold == -0.6
     assert [d.predicted_identity_ids for d in runs[0].decisions] == [

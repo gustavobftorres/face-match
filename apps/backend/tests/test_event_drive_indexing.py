@@ -1,5 +1,5 @@
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from io import BytesIO
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
@@ -85,14 +85,11 @@ def _make_jpeg_bytes() -> bytes:
 
 def test_extract_folder_id_handles_urls_fbclid_and_bare_id():
     url_with_fbclid = (
-        "https://drive.google.com/drive/folders/1Mrnep4qIADsLTHyGvfldMZ-e0O5bakFM"
-        "?fbclid=PAZXh0bgNhZW0CMTEAcGRvZg"
+        "https://drive.google.com/drive/folders/1Mrnep4qIADsLTHyGvfldMZ-e0O5bakFM?fbclid=PAZXh0bgNhZW0CMTEAcGRvZg"
     )
     assert drive_service.extract_folder_id(url_with_fbclid) == "1Mrnep4qIADsLTHyGvfldMZ-e0O5bakFM"
 
-    query_id_with_fbclid = (
-        "https://drive.google.com/open?fbclid=FAKEID123&id=1Mrnep4qIADsLTHyGvfldMZ-e0O5bakFM"
-    )
+    query_id_with_fbclid = "https://drive.google.com/open?fbclid=FAKEID123&id=1Mrnep4qIADsLTHyGvfldMZ-e0O5bakFM"
     assert drive_service.extract_folder_id(query_id_with_fbclid) == "1Mrnep4qIADsLTHyGvfldMZ-e0O5bakFM"
 
     assert drive_service.extract_folder_id("1Mrnep4qIADsLTHyGvfldMZ-e0O5bakFM") == "1Mrnep4qIADsLTHyGvfldMZ-e0O5bakFM"
@@ -141,7 +138,7 @@ def test_admin_event_drive_endpoint_queues_public_folder_without_token(monkeypat
     tid = uuid4()
     uid = uuid4()
     eid = uuid4()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     csrf_value = "test-csrf-token"
 
     class FakeConn:
@@ -230,8 +227,10 @@ def test_index_event_drive_file_saves_faces_and_deduplicates_counter(isolated_wo
     fake_redis.strings[f"event_remaining:{eid}"] = "1"
     encoding = np.ones(128, dtype=np.float64) * 0.25
 
-    with patch.object(event_drive_tasks, "download_drive_file", return_value=_make_jpeg_bytes()) as mock_dl, \
-         patch.object(event_drive_tasks, "get_face_encodings", return_value=[encoding]):
+    with (
+        patch.object(event_drive_tasks, "download_drive_file", return_value=_make_jpeg_bytes()) as mock_dl,
+        patch.object(event_drive_tasks, "get_face_encodings", return_value=[encoding]),
+    ):
         for _ in range(2):
             event_drive_tasks.index_event_drive_file.run(
                 tenant_id=str(tid),
@@ -254,8 +253,10 @@ def test_index_event_drive_file_retries_without_decrementing_counter_on_transien
     tid, eid = uuid4(), uuid4()
     fake_redis.strings[f"event_remaining:{eid}"] = "1"
 
-    with patch.object(event_drive_tasks, "download_drive_file", side_effect=httpx.ConnectTimeout("timeout")), \
-         patch.object(event_drive_tasks.index_event_drive_file, "retry", side_effect=Retry()) as mock_retry:
+    with (
+        patch.object(event_drive_tasks, "download_drive_file", side_effect=httpx.ConnectTimeout("timeout")),
+        patch.object(event_drive_tasks.index_event_drive_file, "retry", side_effect=Retry()) as mock_retry,
+    ):
         with pytest.raises(Retry):
             event_drive_tasks.index_event_drive_file.run(
                 tenant_id=str(tid),

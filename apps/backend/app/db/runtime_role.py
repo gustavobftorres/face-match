@@ -107,7 +107,9 @@ def find_runtime_role_violations(connection: psycopg.Connection) -> list[str]:
 def assert_safe_runtime_role(database_url: str) -> None:
     if not database_url or not database_url.strip():
         raise UnsafeRuntimeRoleError(f"DATABASE_URL is empty. {RUNBOOK_HINT}")
-    timeout = {} if "connect_timeout" in conninfo_to_dict(database_url) else {"connect_timeout": CONNECT_TIMEOUT_SECONDS}
+    timeout = (
+        {} if "connect_timeout" in conninfo_to_dict(database_url) else {"connect_timeout": CONNECT_TIMEOUT_SECONDS}
+    )
     with psycopg.connect(database_url, **timeout) as connection:
         connection.read_only = True
         violations = find_runtime_role_violations(connection)

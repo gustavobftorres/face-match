@@ -38,7 +38,7 @@ def _to_hex(rgb: tuple[float, float, float]) -> str:
 
 
 def _from_hex(value: str) -> tuple[float, float, float]:
-    return tuple(int(value[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    return tuple(int(value[i : i + 2], 16) / 255 for i in (1, 3, 5))
 
 
 def _hls_hex(hue: float, lightness: float, saturation: float) -> str:
@@ -47,7 +47,7 @@ def _hls_hex(hue: float, lightness: float, saturation: float) -> str:
 
 def _mix(color: str, other: str, weight: float) -> str:
     a, b = _from_hex(color), _from_hex(other)
-    return _to_hex(tuple(x * (1 - weight) + y * weight for x, y in zip(a, b)))
+    return _to_hex(tuple(x * (1 - weight) + y * weight for x, y in zip(a, b, strict=True)))
 
 
 def _darken_until_readable(color: str, against: str = _WHITE) -> str:
@@ -71,7 +71,7 @@ def _logo_swatches(png: bytes) -> list[tuple[float, float, float, float, str]]:
     buckets: dict[int, list[float]] = {}
     raw = image.tobytes()
     for offset in range(0, len(raw), 4):
-        red, green, blue, alpha = raw[offset:offset + 4]
+        red, green, blue, alpha = raw[offset : offset + 4]
         if alpha < 128:
             continue
         rgb = (red / 255, green / 255, blue / 255)
@@ -122,11 +122,13 @@ def suggest_palette(png: bytes) -> dict[str, str]:
     accent = accent_entry[4] if accent_entry else _hls_hex((hue + 0.08) % 1, 0.55, min(1.0, saturation + 0.1))
     background = _mix(_WHITE, primary_entry[4], 0.045)
     text = _hls_hex(hue, 0.11, min(saturation, 0.22))
-    return normalize_colors({
-        "primary": primary,
-        "secondary": secondary,
-        "accent": accent,
-        "background": background,
-        "surface": _WHITE,
-        "text": text,
-    })
+    return normalize_colors(
+        {
+            "primary": primary,
+            "secondary": secondary,
+            "accent": accent,
+            "background": background,
+            "surface": _WHITE,
+            "text": text,
+        }
+    )

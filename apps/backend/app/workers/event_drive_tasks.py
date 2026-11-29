@@ -1,5 +1,4 @@
 import logging
-from typing import Optional
 from uuid import UUID
 
 import httpx
@@ -40,9 +39,9 @@ def index_event_drive_file(
     event_id: str,
     file_id: str,
     file_name: str,
-    access_token: Optional[str] = None,
-    download_url: Optional[str] = None,
-    thumbnail_url: Optional[str] = None,
+    access_token: str | None = None,
+    download_url: str | None = None,
+    thumbnail_url: str | None = None,
 ):
     tid = UUID(tenant_id)
     eid = UUID(event_id)
@@ -64,12 +63,12 @@ def index_event_drive_file(
         status_code = exc.response.status_code
         if status_code in RETRYABLE_STATUS_CODES and self.request.retries < self.max_retries:
             countdown = 15 * (2**self.request.retries) if status_code == 429 else 2**self.request.retries
-            raise self.retry(exc=exc, countdown=countdown)
+            raise self.retry(exc=exc, countdown=countdown) from exc
         logger.error("HTTP %s indexing file %s in event %s: %s", status_code, file_id, event_id, exc)
         _finalize_event_file(tid, eid, file_id)
     except httpx.TransportError as exc:
         if self.request.retries < self.max_retries:
-            raise self.retry(exc=exc, countdown=2**self.request.retries)
+            raise self.retry(exc=exc, countdown=2**self.request.retries) from exc
         logger.error("Transport error indexing file %s in event %s: %s", file_id, event_id, exc)
         _finalize_event_file(tid, eid, file_id)
     except Retry:

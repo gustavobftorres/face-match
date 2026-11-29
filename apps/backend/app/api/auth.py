@@ -1,9 +1,10 @@
 import os
 import traceback
+
 from fastapi import APIRouter, HTTPException
 from google_auth_oauthlib.flow import Flow
-from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
+
 from app.core.config import settings
 from app.schemas.auth import OAuthCallbackRequest, OAuthTokenResponse
 
@@ -16,6 +17,7 @@ SCOPES = [
     "openid",
     "https://www.googleapis.com/auth/userinfo.email",
 ]
+
 
 def build_flow() -> Flow:
     return Flow.from_client_config(
@@ -31,6 +33,7 @@ def build_flow() -> Flow:
         redirect_uri=settings.GOOGLE_REDIRECT_URI,
     )
 
+
 @router.get("/google/url")
 async def google_auth_url():
     flow = build_flow()
@@ -40,6 +43,7 @@ async def google_auth_url():
         prompt="consent",
     )
     return {"url": authorization_url, "code_verifier": flow.code_verifier}
+
 
 @router.post("/google/callback", response_model=OAuthTokenResponse)
 async def google_auth_callback(body: OAuthCallbackRequest):
@@ -57,4 +61,4 @@ async def google_auth_callback(body: OAuthCallbackRequest):
         )
     except Exception as e:
         traceback.print_exc()
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e

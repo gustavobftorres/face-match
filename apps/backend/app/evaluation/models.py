@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import json
-from pathlib import Path
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from math import isfinite
-from typing import Any, Literal, Mapping
+from pathlib import Path
+from typing import Any, Literal
 
 
 @dataclass(frozen=True)
@@ -43,13 +44,15 @@ class DecisionPolicy:
             if self.threshold is not None:
                 raise ValueError("calibrate_f1 cannot specify a fixed threshold")
         elif self.policy == "fixed_similarity":
-            if (type(self.threshold) not in (int, float)
-                    or not isfinite(self.threshold) or not -1 <= self.threshold <= 1):
+            if (
+                type(self.threshold) not in (int, float)
+                or not isfinite(self.threshold)
+                or not -1 <= self.threshold <= 1
+            ):
                 raise ValueError("fixed_similarity requires an explicit finite cosine threshold in [-1, 1]")
         elif self.threshold is None:
             object.__setattr__(self, "threshold", 0.6)
-        elif (type(self.threshold) not in (int, float)
-              or not isfinite(self.threshold) or self.threshold < 0):
+        elif type(self.threshold) not in (int, float) or not isfinite(self.threshold) or self.threshold < 0:
             raise ValueError("production distance threshold must be finite and non-negative")
         if self.threshold_source not in (None, "provided_fixed", "external_calibration"):
             raise ValueError("threshold_source must be provided_fixed or external_calibration")
@@ -75,12 +78,6 @@ class DecisionPolicy:
 
 @dataclass(frozen=True)
 class EvaluationPlan:
-    """Python callers supply JSON adapter_config for custom factory/options provenance.
-
-    Adapter instances are never introspected for configuration. The CLI supplies
-    its selected baseline/candidate TOML tables automatically.
-    """
-
     manifest: EvaluationManifest
     output_dir: Path
     baseline: DecisionPolicy = field(default_factory=DecisionPolicy)
@@ -97,10 +94,14 @@ class EvaluationPlan:
             policy.policy not in ("production_distance", "fixed_similarity")
             for policy in (self.baseline, self.candidate)
         ):
-            raise ValueError("test_only requires production_distance or fixed_similarity policies for baseline and candidate")
-        if (not isinstance(self.adapter_config, dict)
-                or set(self.adapter_config) - {"baseline", "candidate"}
-                or not all(isinstance(value, dict) for value in self.adapter_config.values())):
+            raise ValueError(
+                "test_only requires production_distance or fixed_similarity policies for baseline and candidate"
+            )
+        if (
+            not isinstance(self.adapter_config, dict)
+            or set(self.adapter_config) - {"baseline", "candidate"}
+            or not all(isinstance(value, dict) for value in self.adapter_config.values())
+        ):
             raise ValueError("adapter_config must be a JSON object with baseline/candidate objects")
         try:
             snapshot = json.loads(json.dumps(self.adapter_config, allow_nan=False))

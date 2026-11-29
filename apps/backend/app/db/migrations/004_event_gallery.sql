@@ -29,8 +29,6 @@ DO $$ DECLARE t text; BEGIN
  END LOOP;
 END $$;
 
--- The migration owner must bypass FORCE RLS. Only a dedicated dispatcher role
--- should be granted EXECUTE; returned identifiers carry no photo data.
 CREATE FUNCTION public.gallery_pending_jobs() RETURNS TABLE (tenant_id uuid, event_id uuid, job_id uuid)
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog SET row_security = off AS $$
  SELECT j.tenant_id, j.event_id, j.id FROM public.gallery_jobs j
@@ -38,7 +36,6 @@ LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog SET row_security = of
     OR (j.status = 'processing' AND j.lease_until < now())
  ORDER BY j.created_at LIMIT 100
 $$;
--- Remove grants inherited through ALTER DEFAULT PRIVILEGES, including role grants.
 DO $$
 DECLARE grantee_name name;
 BEGIN

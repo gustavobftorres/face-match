@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional
+from typing import Any
 from uuid import UUID, uuid4
 
 import numpy as np
@@ -36,9 +36,9 @@ class EventFaceStore:
         event_id: UUID,
         file_id: str,
         file_name: str,
-        encodings: List[np.ndarray],
-        download_url: Optional[str] = None,
-        thumbnail_url: Optional[str] = None,
+        encodings: list[np.ndarray],
+        download_url: str | None = None,
+        thumbnail_url: str | None = None,
     ) -> int:
         rows = [
             (
@@ -80,7 +80,7 @@ class EventFaceStore:
         tenant_id: UUID,
         event_id: UUID,
         status: str,
-        photo_count: Optional[int] = None,
+        photo_count: int | None = None,
     ) -> None:
         with tenant_session(settings.DATABASE_URL, tenant_id) as conn:
             if photo_count is not None:
@@ -109,7 +109,7 @@ class EventFaceStore:
         event_id: UUID,
         target_encoding: np.ndarray,
         tolerance: float = 0.6,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         if tolerance < 0:
             return []
         target_literal = vector_to_pg_literal(target_encoding)
@@ -124,7 +124,7 @@ class EventFaceStore:
                    ORDER BY distance ASC""",
                 (target_literal, event_id, target_literal, float(tolerance)),
             ).fetchall()
-        best_by_file: Dict[str, Dict[str, Any]] = {}
+        best_by_file: dict[str, dict[str, Any]] = {}
         for file_id, file_name, download_url, thumbnail_url, distance in rows:
             confidence = compute_confidence(float(distance), float(tolerance))
             if file_id not in best_by_file or confidence > best_by_file[file_id]["confidence"]:
@@ -144,7 +144,7 @@ class EventFaceStore:
         tenant_id: UUID,
         event_id: UUID,
         file_id: str,
-    ) -> Optional[Dict[str, Optional[str]]]:
+    ) -> dict[str, str | None] | None:
         with tenant_session(settings.DATABASE_URL, tenant_id) as conn:
             row = conn.execute(
                 """SELECT f.file_name, e.drive_access_token

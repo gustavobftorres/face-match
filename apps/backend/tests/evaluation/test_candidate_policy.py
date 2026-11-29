@@ -1,11 +1,10 @@
 import json
-
-import pytest
-
-from app.evaluation import DecisionPolicy, EvaluationPlan, FaceScore, SearchResult, compare
 from dataclasses import replace
 
+import pytest
 from test_holdout import DistanceAdapter, holdout, manifest_file
+
+from app.evaluation import DecisionPolicy, EvaluationPlan, FaceScore, SearchResult, compare
 
 
 class SimilarityAdapter:
@@ -20,11 +19,17 @@ class SimilarityAdapter:
 
 
 def test_fixed_similarity_uses_inclusive_explicit_threshold_without_calibration(tmp_path):
-    run = compare(EvaluationPlan(
-        holdout(tmp_path), tmp_path / "run", mode="test_only",
-        baseline=DecisionPolicy("production_distance"),
-        candidate=DecisionPolicy("fixed_similarity", 0.5),
-    ), DistanceAdapter(), SimilarityAdapter())
+    run = compare(
+        EvaluationPlan(
+            holdout(tmp_path),
+            tmp_path / "run",
+            mode="test_only",
+            baseline=DecisionPolicy("production_distance"),
+            candidate=DecisionPolicy("fixed_similarity", 0.5),
+        ),
+        DistanceAdapter(),
+        SimilarityAdapter(),
+    )
     candidate = run.systems["candidate"]
     assert candidate.threshold == 0.5
     assert (candidate.metrics.tp, candidate.metrics.tn, candidate.metrics.fp) == (2, 1, 0)
@@ -53,8 +58,11 @@ def test_adapter_metadata_is_a_snapshot_taken_before_any_inference(tmp_path):
 
     baseline, candidate = DescribedAdapter(), DescribedAdapter()
     policy = DecisionPolicy("fixed_similarity", 0.5, "external_calibration")
-    run = compare(EvaluationPlan(holdout(tmp_path), tmp_path / "run", mode="test_only",
-                                 baseline=policy, candidate=policy), baseline, candidate)
+    run = compare(
+        EvaluationPlan(holdout(tmp_path), tmp_path / "run", mode="test_only", baseline=policy, candidate=policy),
+        baseline,
+        candidate,
+    )
     assert events[:2] == ["describe", "describe"]
     assert run.provenance["adapters"]["candidate"]["metadata"]["providers"] == ["CPU"]
     recorded = run.provenance["decisions"]["candidate"]
@@ -64,8 +72,7 @@ def test_adapter_metadata_is_a_snapshot_taken_before_any_inference(tmp_path):
     assert recorded["score_semantics"] == "higher_is_better"
 
 
-@pytest.mark.parametrize("metadata", [None, [], {"value": float("nan")},
-                                      {"value": float("inf")}, {"value": object()}])
+@pytest.mark.parametrize("metadata", [None, [], {"value": float("nan")}, {"value": float("inf")}, {"value": object()}])
 def test_invalid_public_metadata_rejects_run_before_either_adapter_search(tmp_path, metadata):
     class InvalidDescription(SimilarityAdapter):
         def describe(self):
@@ -73,16 +80,22 @@ def test_invalid_public_metadata_rejects_run_before_either_adapter_search(tmp_pa
 
     baseline = DistanceAdapter()
     with pytest.raises(ValueError, match="finite JSON object"):
-        compare(EvaluationPlan(holdout(tmp_path), tmp_path / "run", mode="test_only",
-                               baseline=DecisionPolicy("production_distance"),
-                               candidate=DecisionPolicy("fixed_similarity", 0.5)),
-                baseline, InvalidDescription())
+        compare(
+            EvaluationPlan(
+                holdout(tmp_path),
+                tmp_path / "run",
+                mode="test_only",
+                baseline=DecisionPolicy("production_distance"),
+                candidate=DecisionPolicy("fixed_similarity", 0.5),
+            ),
+            baseline,
+            InvalidDescription(),
+        )
     assert baseline.seen == []
     assert not (tmp_path / "run").exists()
 
 
-@pytest.mark.parametrize("threshold", [None, True, "0.5", float("nan"),
-                                       float("inf"), float("-inf"), -1.01, 1.01])
+@pytest.mark.parametrize("threshold", [None, True, "0.5", float("nan"), float("inf"), float("-inf"), -1.01, 1.01])
 def test_fixed_similarity_requires_explicit_finite_cosine_threshold(threshold):
     with pytest.raises(ValueError, match="explicit finite cosine threshold"):
         DecisionPolicy("fixed_similarity", threshold)
@@ -97,13 +110,26 @@ def test_external_calibration_is_declarative_and_holdout_labels_do_not_tune(tmp_
     manifest = holdout(tmp_path)
     policy = DecisionPolicy("fixed_similarity", 0.5, "external_calibration")
     systems = []
-    for index, scans in enumerate((manifest.scans, tuple(
-        replace(scan, expected_identity_ids=() if scan.expected_identity_ids else ("target",))
-        for scan in manifest.scans
-    ))):
-        run = compare(EvaluationPlan(replace(manifest, scans=scans), tmp_path / f"run-{index}",
-                                     baseline=policy, candidate=policy, mode="test_only"),
-                      SimilarityAdapter(), SimilarityAdapter())
+    for index, scans in enumerate(
+        (
+            manifest.scans,
+            tuple(
+                replace(scan, expected_identity_ids=() if scan.expected_identity_ids else ("target",))
+                for scan in manifest.scans
+            ),
+        )
+    ):
+        run = compare(
+            EvaluationPlan(
+                replace(manifest, scans=scans),
+                tmp_path / f"run-{index}",
+                baseline=policy,
+                candidate=policy,
+                mode="test_only",
+            ),
+            SimilarityAdapter(),
+            SimilarityAdapter(),
+        )
         systems.append(run.systems["candidate"])
     assert systems[0].threshold == systems[1].threshold == 0.5
     assert [d.predicted_identity_ids for d in systems[0].decisions] == [
@@ -122,7 +148,7 @@ def test_cli_supports_explicit_fixed_cosine_policy_and_external_source(tmp_path)
 
     manifest_file(tmp_path)
     config = tmp_path / "evaluation.toml"
-    config.write_text('''manifest = "manifest.toml"
+    config.write_text("""manifest = "manifest.toml"
 output_dir = "run"
 mode = "test_only"
 [baseline]
@@ -134,7 +160,7 @@ factory = "test_candidate_policy:SimilarityAdapter"
 policy = "fixed_similarity"
 threshold = 0.5
 threshold_source = "external_calibration"
-''')
+""")
     assert main(["--config", str(config)]) == 0
     policy = json.loads((tmp_path / "run/threshold.json").read_text())["candidate"]
     assert policy["name"] == "candidate-public-name"

@@ -1,7 +1,6 @@
 import re
 import unicodedata
 from contextlib import contextmanager
-from typing import Optional
 from uuid import UUID, uuid4
 
 import psycopg
@@ -78,7 +77,7 @@ def admin_session(auth):
 
 
 def event_json(row):
-    data = dict(zip(EVENT_KEYS, row))
+    data = dict(zip(EVENT_KEYS, row, strict=True))
     data["id"] = str(data["id"])
     data["indexed_at"] = data["indexed_at"].isoformat() if data["indexed_at"] else None
     data["created_at"], data["updated_at"] = data["created_at"].isoformat(), data["updated_at"].isoformat()
@@ -117,19 +116,19 @@ class EventFields(BaseModel):
 class EventCreate(EventFields):
     name: str = Field(min_length=1, max_length=120)
     slug: str = Field(min_length=1, max_length=63, pattern=SLUG)
-    description: Optional[str] = Field(default=None, max_length=2000)
+    description: str | None = Field(default=None, max_length=2000)
 
 
 class EventUpdate(EventFields):
-    name: Optional[str] = Field(default=None, min_length=1, max_length=120)
-    slug: Optional[str] = Field(default=None, min_length=1, max_length=63, pattern=SLUG)
-    description: Optional[str] = Field(default=None, max_length=2000)
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    slug: str | None = Field(default=None, min_length=1, max_length=63, pattern=SLUG)
+    description: str | None = Field(default=None, max_length=2000)
 
 
 class EventDriveIndexRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     drive_link: str = Field(min_length=5, max_length=500)
-    access_token: Optional[str] = Field(default=None, max_length=4096)
+    access_token: str | None = Field(default=None, max_length=4096)
 
 
 @router.get("/access")
@@ -168,7 +167,7 @@ def create_event(body: EventCreate, request: Request, response: Response, auth=D
                 (uuid4(), tid, body.name, body.slug, body.description),
             ).fetchone()
     except psycopg.errors.UniqueViolation:
-        raise HTTPException(409, "Event slug already in use")
+        raise HTTPException(409, "Event slug already in use") from None
     response.headers.update(NO_STORE)
     return event_json(row)
 
@@ -177,7 +176,11 @@ def create_event(body: EventCreate, request: Request, response: Response, auth=D
 def update_event(event_id: UUID, body: EventUpdate, request: Request, response: Response, auth=Depends(authenticated)):
     require_csrf(request, auth)
     changes = body.model_dump(exclude_unset=True)
-    if not changes or ("name" in changes and changes["name"] is None) or ("slug" in changes and changes["slug"] is None):
+    if (
+        not changes
+        or ("name" in changes and changes["name"] is None)
+        or ("slug" in changes and changes["slug"] is None)
+    ):
         raise HTTPException(422, "Nothing to update")
     assignments = ", ".join(f"{column} = %s" for column in changes)
     try:
@@ -187,7 +190,7 @@ def update_event(event_id: UUID, body: EventUpdate, request: Request, response: 
                 (*changes.values(), event_id),
             ).fetchone()
     except psycopg.errors.UniqueViolation:
-        raise HTTPException(409, "Event slug already in use")
+        raise HTTPException(409, "Event slug already in use") from None
     if not row:
         raise HTTPException(404, "Not found")
     response.headers.update(NO_STORE)
@@ -228,15 +231,15 @@ async def index_event_drive(
         if not files:
             raise HTTPException(404, "No images found in the specified Google Drive folder")
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     except FileNotFoundError as exc:
-        raise HTTPException(404, str(exc))
+        raise HTTPException(404, str(exc)) from exc
     except PermissionError as exc:
-        raise HTTPException(401, str(exc))
+        raise HTTPException(401, str(exc)) from exc
     except RefreshError:
-        raise HTTPException(401, "Google authentication expired")
+        raise HTTPException(401, "Google authentication expired") from None
     except DriveHttpError as exc:
-        raise HTTPException(exc.status_code, f"Google Drive error: {exc.reason}")
+        raise HTTPException(exc.status_code, f"Google Drive error: {exc.reason}") from exc
 
     with admin_session(auth) as (conn, tid, _role):
         row = conn.execute(
@@ -341,10 +344,10 @@ def read_branding(conn, tid):
 
 class BrandingUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    palette: Optional[str] = Field(default=None, min_length=1, max_length=32)
-    colors: Optional[dict[str, str]] = None
-    tagline: Optional[str] = Field(default=None, max_length=240)
-    instagram_url: Optional[str] = Field(default=None, max_length=255)
+    palette: str | None = Field(default=None, min_length=1, max_length=32)
+    colors: dict[str, str] | None = None
+    tagline: str | None = Field(default=None, max_length=240)
+    instagram_url: str | None = Field(default=None, max_length=255)
 
     @field_validator("tagline")
     @classmethod
@@ -387,7 +390,7 @@ def update_branding(body: BrandingUpdate, request: Request, response: Response, 
         try:
             colors = normalize_colors(changes["colors"])
         except InvalidColors as error:
-            raise HTTPException(422, str(error))
+            raise HTTPException(422, str(error)) from error
         changes["palette"] = CUSTOM_PALETTE
     with admin_session(auth) as (conn, tid, _role):
         current = read_branding(conn, tid)
@@ -430,7 +433,7 @@ def upload_logo(request: Request, response: Response, logo: UploadFile = File(..
     try:
         png = process_logo(data)
     except InvalidLogo as error:
-        raise HTTPException(error.status, str(error))
+        raise HTTPException(error.status, str(error)) from error
     with admin_session(auth) as (conn, tid, _role):
         conn.execute(
             """INSERT INTO tenant_branding (tenant_id, logo_png) VALUES (%s, %s)
@@ -482,4 +485,6 @@ def public_logo(token: str, request: Request, tid: UUID = Depends(tenant_id_for_
         if etag in [v.strip().removeprefix("W/") for v in request.headers.get("if-none-match", "").split(",")]:
             return Response(status_code=304, headers=headers)
         data = conn.execute("SELECT logo_png FROM tenant_branding WHERE tenant_id = %s", (tid,)).fetchone()[0]
-    return Response(bytes(data), media_type="image/png", headers={**headers, "Content-Disposition": 'inline; filename="logo.png"'})
+    return Response(
+        bytes(data), media_type="image/png", headers={**headers, "Content-Disposition": 'inline; filename="logo.png"'}
+    )

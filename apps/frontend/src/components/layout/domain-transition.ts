@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from "react";
+import type { MouseEvent } from "react";
 
-type TransitionListener = (canvasBg: string | null) => void;
+export type TransitionListener = (canvasBg: string | null) => void;
 const listeners = new Set<TransitionListener>();
 const prefetchedOrigins = new Set<string>();
 
@@ -24,7 +24,7 @@ export function prefetchOrigin(targetUrl: string) {
 }
 
 export function navigateWithTransition(
-  event: React.MouseEvent<HTMLAnchorElement>,
+  event: MouseEvent<HTMLAnchorElement>,
   targetUrl: string,
   targetCanvasBg = "#FCF9F2"
 ) {
@@ -46,27 +46,9 @@ export function navigateWithTransition(
   }, 150);
 }
 
-export function DomainTransitionOverlay() {
-  const [veilColor, setVeilColor] = useState<string | null>(null);
-
-  useEffect(() => {
-    const onChange: TransitionListener = (next) => setVeilColor(next);
-    const onPageShow = () => setVeilColor(null);
-    listeners.add(onChange);
-    window.addEventListener("pageshow", onPageShow);
-    return () => {
-      listeners.delete(onChange);
-      window.removeEventListener("pageshow", onPageShow);
-    };
-  }, []);
-
-  if (!veilColor) return null;
-
-  return (
-    <div
-      aria-hidden="true"
-      className="fixed inset-0 z-[100] pointer-events-none transition-opacity duration-150 ease-out opacity-100"
-      style={{ backgroundColor: veilColor }}
-    />
-  );
+export function subscribeToTransitions(listener: TransitionListener) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }

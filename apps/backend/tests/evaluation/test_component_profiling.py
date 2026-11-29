@@ -4,8 +4,13 @@ import numpy as np
 import pytest
 
 from app.evaluation.component_profiling import (
-    StageTimer, assert_parity, instrument_dlib, instrument_yunet,
-    measure_one, select_images, summarize,
+    StageTimer,
+    assert_parity,
+    instrument_dlib,
+    instrument_yunet,
+    measure_one,
+    select_images,
+    summarize,
 )
 
 
@@ -30,14 +35,18 @@ def test_selection_has_separate_warmup_hash_order_and_path_tiebreak():
 
 def test_dlib_wrappers_preserve_inputs_outputs_defaults_and_restore_after_failure():
     calls = []
+
     def locations(image, *args, **kwargs):
         calls.append(("detector", image, args, kwargs))
         return ["rect"]
+
     api = SimpleNamespace(_raw_face_locations=locations)
+
     def landmarks(image, *args, **kwargs):
         assert api._raw_face_locations(image) == ["rect"]
         calls.append(("landmarks", image, args, kwargs))
         return ["landmark"]
+
     api._raw_face_landmarks = landmarks
     descriptor = SimpleNamespace(compute_face_descriptor=lambda *args, **kwargs: (args, kwargs))
     api.face_encoder = descriptor
@@ -59,15 +68,22 @@ def test_dlib_wrappers_preserve_inputs_outputs_defaults_and_restore_after_failur
 def test_yunet_wrappers_keep_exact_payloads_and_original_return_objects():
     sentinel = object()
     calls = []
+
     def called(*args, **kwargs):
         calls.append((args, kwargs))
         return sentinel
+
     module = SimpleNamespace(_similarity_transform=called)
     cv2, session = SimpleNamespace(warpAffine=called), SimpleNamespace(run=called)
     runtime = SimpleNamespace(_detect_faces=called, cv2=cv2, session=session)
     timer = StageTimer()
     with instrument_yunet(timer, runtime, module):
-        for function in (runtime._detect_faces, module._similarity_transform, runtime.cv2.warpAffine, runtime.session.run):
+        for function in (
+            runtime._detect_faces,
+            module._similarity_transform,
+            runtime.cv2.warpAffine,
+            runtime.session.run,
+        ):
             assert function(sentinel, flag=1) is sentinel
     assert runtime.cv2 is cv2 and runtime.session is session
     assert calls == [((sentinel,), {"flag": 1})] * 4
@@ -76,9 +92,11 @@ def test_yunet_wrappers_keep_exact_payloads_and_original_return_objects():
 
 def test_measure_totals_include_failure_and_summary_uses_zero_for_unreached_stages():
     from contextlib import nullcontext
+
     def encode(timer):
         with timer.span("detector"):
             raise ValueError("broken")
+
     row = measure_one("public", encode, lambda timer: nullcontext())
     assert row["status"] == "error" and row["error"] == "ValueError: broken"
     assert sum(row["stages_seconds"].values()) == pytest.approx(row["total_seconds"], abs=1e-12)
@@ -90,9 +108,15 @@ def test_measure_totals_include_failure_and_summary_uses_zero_for_unreached_stag
 
 def test_distance_uses_fixed_reference_all_faces_and_persists_no_vectors():
     from contextlib import nullcontext
+
     calls = []
-    row = measure_one("public", lambda timer: [np.ones(2), np.zeros(2)], lambda timer: nullcontext(),
-                      reference="fixed", distance=lambda reference, vector: calls.append((reference, vector)))
+    row = measure_one(
+        "public",
+        lambda timer: [np.ones(2), np.zeros(2)],
+        lambda timer: nullcontext(),
+        reference="fixed",
+        distance=lambda reference, vector: calls.append((reference, vector)),
+    )
     assert row["faces"] == row["distance_comparisons"] == len(calls) == 2
     assert all(reference == "fixed" for reference, _ in calls)
     summary = summarize([row])
@@ -117,8 +141,10 @@ def test_protocol_and_selection_exist_before_native_runtime_or_any_inference(tmp
     import json
     import sys
     from types import ModuleType
+
     from app.evaluation import component_profiling as profiler
     from app.evaluation import yunet_auraface as yunet
+
     source, output, models = (tmp_path / name for name in ("source", "output", "models"))
     source.mkdir()
     models.mkdir()
@@ -133,12 +159,16 @@ def test_protocol_and_selection_exist_before_native_runtime_or_any_inference(tmp
     for name in ("face_detection_yunet_2023mar.onnx", "glintr100.onnx"):
         (models / name).write_bytes(b"local model fixture")
     model_hash = hashlib.sha256(b"local model fixture").hexdigest()
-    profiler.write_json(source / "protocol.json", {
-        "dataset": "LFW View 1 pairsDevTrain", "images": 101,
-        "image_hash_manifest_sha256": profiler.digest(source / "image-sha256.json"),
-        "implementation_sha256": {"yunet_auraface.py": profiler.digest(yunet.__file__)},
-        "adapter": {"models": {key: {"sha256": model_hash} for key in ("yunet", "auraface")}},
-    })
+    profiler.write_json(
+        source / "protocol.json",
+        {
+            "dataset": "LFW View 1 pairsDevTrain",
+            "images": 101,
+            "image_hash_manifest_sha256": profiler.digest(source / "image-sha256.json"),
+            "implementation_sha256": {"yunet_auraface.py": profiler.digest(yunet.__file__)},
+            "adapter": {"models": {key: {"sha256": model_hash} for key in ("yunet", "auraface")}},
+        },
+    )
     monkeypatch.setattr(profiler, "SOURCES", {})
     api = ModuleType("face_recognition.api")
     api.__file__ = __file__
@@ -147,9 +177,15 @@ def test_protocol_and_selection_exist_before_native_runtime_or_any_inference(tmp
     monkeypatch.setitem(sys.modules, "face_recognition", package)
     monkeypatch.setitem(sys.modules, "face_recognition.api", api)
     model_module = ModuleType("face_recognition_models")
-    for name in ("pose_predictor_model_location", "pose_predictor_five_point_model_location", "face_recognition_model_location", "cnn_face_detector_model_location"):
+    for name in (
+        "pose_predictor_model_location",
+        "pose_predictor_five_point_model_location",
+        "face_recognition_model_location",
+        "cnn_face_detector_model_location",
+    ):
         setattr(model_module, name, lambda: models / "glintr100.onnx")
     monkeypatch.setitem(sys.modules, "face_recognition_models", model_module)
+
     class StopBeforeInference:
         def __init__(self, adapter):
             protocol = json.loads((output / "protocol.json").read_text())
@@ -158,6 +194,7 @@ def test_protocol_and_selection_exist_before_native_runtime_or_any_inference(tmp
             assert [row["image"] for row in protocol["selected"]] == selected
             assert len(selected) == 100 and warmup not in selected
             raise RuntimeError("stop before inference")
+
     monkeypatch.setattr(yunet, "_NativeRuntime", StopBeforeInference)
     with pytest.raises(RuntimeError, match="stop before inference"):
         profiler.run(source, output, models)
@@ -184,6 +221,7 @@ def test_summary_embedding_total_per_face_includes_zero_face_images():
 
 def test_partial_existing_output_directory_is_refused_before_source_access(tmp_path):
     from app.evaluation.component_profiling import run
+
     output = tmp_path / "partial"
     output.mkdir()
     (output / "dlib-timings.jsonl").write_text("existing receipt\n")

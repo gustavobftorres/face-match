@@ -1,14 +1,8 @@
--- Organizer administration: event details, predefined palette + stored logo, and
--- pending owner invitations claimed by a verified Google email at login.
 ALTER TABLE public.events
     ADD COLUMN description text CHECK (description IS NULL OR length(description) <= 2000),
     ADD COLUMN updated_at timestamptz NOT NULL DEFAULT now();
--- Existing rows were last changed no later than creation, not at migration time.
--- Requires the migration role to bypass FORCE RLS, as migration 002 already does.
 UPDATE public.events SET updated_at = created_at;
 
--- colors holds the resolved palette tokens, palette the predefined key. The logo is
--- a server re-encoded PNG; theme_version is bumped on every change and keys caches.
 ALTER TABLE public.tenant_branding
     ADD COLUMN palette text CHECK (palette IS NULL OR palette ~ '^[a-z]{1,32}$'),
     ADD COLUMN logo_png bytea CHECK (logo_png IS NULL OR octet_length(logo_png) <= 524288);
@@ -29,12 +23,6 @@ ALTER TABLE public.tenant_invitations FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON public.tenant_invitations
     USING (tenant_id = public.current_tenant_id()) WITH CHECK (tenant_id = public.current_tenant_id());
 
--- The runtime role gets no direct access to invitations and no table privilege on
--- memberships. The only membership write it can cause is this function, which turns
--- an unclaimed, unexpired invitation into a membership (or upgrades an existing admin
--- to owner) for the CURRENT tenant context only, when the user's stored email matches.
--- users.email is stored only when Google reports email_verified, and cleared
--- otherwise (see app_session login).
 CREATE FUNCTION public.claim_tenant_invitations(p_tenant uuid, p_user uuid) RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog SET row_security = off AS $$
 DECLARE claimed_count integer;
@@ -59,7 +47,6 @@ BEGIN
     RETURN claimed_count;
 END $$;
 
--- Remove grants inherited through ALTER DEFAULT PRIVILEGES, including role grants.
 DO $$
 DECLARE grantee_name name;
 BEGIN

@@ -105,9 +105,7 @@ def test_artifact_failure_publishes_no_partial_bundle(tmp_path: Path, monkeypatc
     assert not list(tmp_path.glob(".run.*"))
 
 
-def test_bundle_publish_fsyncs_staging_then_parent_around_rename(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_bundle_publish_fsyncs_staging_then_parent_around_rename(tmp_path: Path, monkeypatch) -> None:
     media = tmp_path / "media"
     media.mkdir()
     for name in ("alice.ref", "bob.ref", "cal", "test"):

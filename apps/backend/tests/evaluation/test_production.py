@@ -1,5 +1,4 @@
 from math import nextafter
-from pathlib import Path
 
 import pytest
 
@@ -9,18 +8,23 @@ from app.evaluation.models import ReferenceImage, Scan
 
 def production_manifest(tmp_path):
     from app.evaluation import EvaluationManifest
+
     paths = {}
     for name in ("cal-ref", "test-ref", "cal", "boundary", "below"):
         paths[name] = tmp_path / name
         paths[name].write_bytes(name.encode())
-    return EvaluationManifest(tmp_path, (
-        ReferenceImage("a", "a", paths["cal-ref"], "calibration"),
-        ReferenceImage("b", "b", paths["test-ref"], "test"),
-    ), (
-        Scan("cal", paths["cal"], "calibration", ("a",)),
-        Scan("boundary", paths["boundary"], "test", ("b",)),
-        Scan("below", paths["below"], "test", ("b",)),
-    ))
+    return EvaluationManifest(
+        tmp_path,
+        (
+            ReferenceImage("a", "a", paths["cal-ref"], "calibration"),
+            ReferenceImage("b", "b", paths["test-ref"], "test"),
+        ),
+        (
+            Scan("cal", paths["cal"], "calibration", ("a",)),
+            Scan("boundary", paths["boundary"], "test", ("b",)),
+            Scan("below", paths["below"], "test", ("b",)),
+        ),
+    )
 
 
 def test_fixed_production_policy_has_exact_boundary_and_no_calibration(tmp_path, monkeypatch):
@@ -42,30 +46,49 @@ def test_fixed_production_policy_has_exact_boundary_and_no_calibration(tmp_path,
     assert [decision.status for decision in baseline.decisions] == ["no_match", "no_match", "match"]
 
 
-@pytest.mark.parametrize("policy,threshold", [("unknown", None), ("calibrate_f1", 0.6), ("production_distance", -1), ("production_distance", float("nan")), ("production_distance", True)])
+@pytest.mark.parametrize(
+    "policy,threshold",
+    [
+        ("unknown", None),
+        ("calibrate_f1", 0.6),
+        ("production_distance", -1),
+        ("production_distance", float("nan")),
+        ("production_distance", True),
+    ],
+)
 def test_invalid_decision_policies(policy, threshold):
     from app.evaluation.models import DecisionPolicy
+
     with pytest.raises(ValueError):
         DecisionPolicy(policy, threshold)
 
 
 def test_production_policy_rejects_legacy_scores(tmp_path):
-    from app.evaluation import EvaluationPlan, compare, AdapterOutputError
+    from app.evaluation import AdapterOutputError, EvaluationPlan, compare
     from app.evaluation.models import DecisionPolicy
+
     adapter = FaceSearchAdapter(encoder=lambda _: [1], distance=lambda *_: 0.6)
     with pytest.raises(AdapterOutputError, match="negative_distance"):
-        compare(EvaluationPlan(production_manifest(tmp_path), tmp_path / "run", DecisionPolicy("production_distance")), adapter, adapter)
+        compare(
+            EvaluationPlan(production_manifest(tmp_path), tmp_path / "run", DecisionPolicy("production_distance")),
+            adapter,
+            adapter,
+        )
 
 
 @pytest.mark.parametrize("options", [{"callback": lambda: None}, {"value": object()}, {"value": float("inf")}])
 def test_plan_rejects_non_json_adapter_config(tmp_path, options):
     from app.evaluation import EvaluationPlan
+
     with pytest.raises(ValueError, match="JSON"):
-        EvaluationPlan(production_manifest(tmp_path), tmp_path / "run", adapter_config={"baseline": {"options": options}})
+        EvaluationPlan(
+            production_manifest(tmp_path), tmp_path / "run", adapter_config={"baseline": {"options": options}}
+        )
 
 
 def test_plan_default_adapter_config_is_compatible(tmp_path):
     from app.evaluation import EvaluationPlan
+
     assert EvaluationPlan(production_manifest(tmp_path), tmp_path / "run").adapter_config == {}
 
 
@@ -111,7 +134,8 @@ def test_production_adapter_rejects_multiple_references_and_distinguishes_failur
     reference_path = tmp_path / "empty-ref"
     reference_path.write_bytes(b"empty")
     missing_reference_face = DlibProductionAdapter(
-        encoder=lambda content: [] if content == b"empty" else [1], distance=lambda *_: 0.1,
+        encoder=lambda content: [] if content == b"empty" else [1],
+        distance=lambda *_: 0.1,
     ).search([ReferenceImage("empty", "a", reference_path, "test")], scan)
     assert not missing_reference_face.has_face
     assert "reference image has no face" in missing_reference_face.error

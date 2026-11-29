@@ -12,21 +12,77 @@ _ALLOWED_FORMATS = {"PNG", "JPEG", "WEBP"}
 THEME_KEYS = frozenset({"siqui", "anyclub", "apogee", "custom"})
 
 PALETTES: dict[str, dict[str, str]] = {
-    "violet": {"primary": "#5934c9", "secondary": "#3b2a73", "accent": "#7c4dff", "background": "#faf9ff", "surface": "#ffffff", "text": "#231a39"},
-    "ocean": {"primary": "#0b5fa5", "secondary": "#083b66", "accent": "#1f8fd6", "background": "#f4f9fd", "surface": "#ffffff", "text": "#10243a"},
-    "forest": {"primary": "#1d6b43", "secondary": "#134a2e", "accent": "#2e9e63", "background": "#f5faf6", "surface": "#ffffff", "text": "#14281d"},
-    "sunset": {"primary": "#b4421a", "secondary": "#7a2a0e", "accent": "#e0662f", "background": "#fff8f4", "surface": "#ffffff", "text": "#33190e"},
-    "graphite": {"primary": "#374151", "secondary": "#1f2937", "accent": "#6b7280", "background": "#f7f8f9", "surface": "#ffffff", "text": "#111827"},
-    "siqui": {"primary": "#c83f0f", "secondary": "#6d238e", "accent": "#f7b519", "background": "#fcf9f2", "surface": "#ffffff", "text": "#211e1d"},
-    "anyclub": {"primary": "#c61f61", "secondary": "#9d174d", "accent": "#ff6f4a", "background": "#faf6f0", "surface": "#ffffff", "text": "#1c1917"},
-    "apogee": {"primary": "#0047d1", "secondary": "#0b1020", "accent": "#0057ff", "background": "#f5f2eb", "surface": "#ffffff", "text": "#0b1020"},
+    "violet": {
+        "primary": "#5934c9",
+        "secondary": "#3b2a73",
+        "accent": "#7c4dff",
+        "background": "#faf9ff",
+        "surface": "#ffffff",
+        "text": "#231a39",
+    },
+    "ocean": {
+        "primary": "#0b5fa5",
+        "secondary": "#083b66",
+        "accent": "#1f8fd6",
+        "background": "#f4f9fd",
+        "surface": "#ffffff",
+        "text": "#10243a",
+    },
+    "forest": {
+        "primary": "#1d6b43",
+        "secondary": "#134a2e",
+        "accent": "#2e9e63",
+        "background": "#f5faf6",
+        "surface": "#ffffff",
+        "text": "#14281d",
+    },
+    "sunset": {
+        "primary": "#b4421a",
+        "secondary": "#7a2a0e",
+        "accent": "#e0662f",
+        "background": "#fff8f4",
+        "surface": "#ffffff",
+        "text": "#33190e",
+    },
+    "graphite": {
+        "primary": "#374151",
+        "secondary": "#1f2937",
+        "accent": "#6b7280",
+        "background": "#f7f8f9",
+        "surface": "#ffffff",
+        "text": "#111827",
+    },
+    "siqui": {
+        "primary": "#c83f0f",
+        "secondary": "#6d238e",
+        "accent": "#f7b519",
+        "background": "#fcf9f2",
+        "surface": "#ffffff",
+        "text": "#211e1d",
+    },
+    "anyclub": {
+        "primary": "#c61f61",
+        "secondary": "#9d174d",
+        "accent": "#ff6f4a",
+        "background": "#faf6f0",
+        "surface": "#ffffff",
+        "text": "#1c1917",
+    },
+    "apogee": {
+        "primary": "#0047d1",
+        "secondary": "#0b1020",
+        "accent": "#0057ff",
+        "background": "#f5f2eb",
+        "surface": "#ffffff",
+        "text": "#0b1020",
+    },
 }
 DEFAULT_PALETTE = "violet"
 
 
 def contrast_ratio(foreground: str, background: str) -> float:
     def luminance(color: str) -> float:
-        channels = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        channels = [int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
         r, g, b = (c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels)
         return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
@@ -49,7 +105,11 @@ def process_logo(data: bytes) -> bytes:
         with Image.open(BytesIO(data), formats=sorted(_ALLOWED_FORMATS)) as probe:
             probe.verify()
         with Image.open(BytesIO(data), formats=sorted(_ALLOWED_FORMATS)) as image:
-            if image.width > MAX_LOGO_SOURCE_SIDE or image.height > MAX_LOGO_SOURCE_SIDE or image.width * image.height > MAX_LOGO_SOURCE_PIXELS:
+            if (
+                image.width > MAX_LOGO_SOURCE_SIDE
+                or image.height > MAX_LOGO_SOURCE_SIDE
+                or image.width * image.height > MAX_LOGO_SOURCE_PIXELS
+            ):
                 raise InvalidLogo(413, "Logo dimensions too large")
             image.seek(0)
             image.load()
@@ -57,7 +117,7 @@ def process_logo(data: bytes) -> bytes:
     except InvalidLogo:
         raise
     except (UnidentifiedImageError, OSError, ValueError, EOFError, Image.DecompressionBombError, SyntaxError):
-        raise InvalidLogo(422, "Invalid image")
+        raise InvalidLogo(422, "Invalid image") from None
     return _fit(image)
 
 
@@ -66,7 +126,9 @@ def _fit(image: Image.Image) -> bytes:
     small = image.copy()
     small.thumbnail((256, 256))
     for candidate in (image, image.quantize(colors=256, method=Image.Quantize.FASTOCTREE), small):
-        clean = candidate if candidate.mode == "P" else Image.frombytes(candidate.mode, candidate.size, candidate.tobytes())
+        clean = (
+            candidate if candidate.mode == "P" else Image.frombytes(candidate.mode, candidate.size, candidate.tobytes())
+        )
         output = BytesIO()
         clean.save(output, format="PNG", optimize=True)
         if output.tell() <= MAX_LOGO_OUTPUT_BYTES:

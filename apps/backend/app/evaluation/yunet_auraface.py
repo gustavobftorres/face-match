@@ -1,15 +1,8 @@
-"""Evaluation-only, local ONNX YuNet + AuraFace; never downloads weights.
-
-One reference image per identity is supported, with exactly one detected face.
-Multiple scan faces are scored by maximum normalized cosine similarity. This
-module makes no threshold/match decisions. Native dependencies load on first
-search; importing it and describing artifacts does not import cv2/onnxruntime.
-"""
 from __future__ import annotations
 
 import hashlib
-from importlib.metadata import PackageNotFoundError, version
 import math
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from .models import FaceScore, SearchResult
@@ -19,18 +12,31 @@ class YunetAuraFaceAdapter:
     name = "yunet-auraface"
     score_semantics = "higher_is_better"
 
-    def __init__(self, yunet_model_path, auraface_model_path, *,
-                 name="yunet-auraface",
-                 yunet_sha256=None, auraface_sha256=None,
-                 max_image_dimension=1000, detector_fallback_max_dimension=320,
-                 score_threshold=0.9,
-                 nms_threshold=0.3, top_k=5000,
-                 providers=("CPUExecutionProvider",), intra_op_threads=1,
-                 inter_op_threads=1, _runtime=None):
-        for key, value in (("max_image_dimension", max_image_dimension),
-                           ("detector_fallback_max_dimension", detector_fallback_max_dimension),
-                           ("top_k", top_k), ("intra_op_threads", intra_op_threads),
-                           ("inter_op_threads", inter_op_threads)):
+    def __init__(
+        self,
+        yunet_model_path,
+        auraface_model_path,
+        *,
+        name="yunet-auraface",
+        yunet_sha256=None,
+        auraface_sha256=None,
+        max_image_dimension=1000,
+        detector_fallback_max_dimension=320,
+        score_threshold=0.9,
+        nms_threshold=0.3,
+        top_k=5000,
+        providers=("CPUExecutionProvider",),
+        intra_op_threads=1,
+        inter_op_threads=1,
+        _runtime=None,
+    ):
+        for key, value in (
+            ("max_image_dimension", max_image_dimension),
+            ("detector_fallback_max_dimension", detector_fallback_max_dimension),
+            ("top_k", top_k),
+            ("intra_op_threads", intra_op_threads),
+            ("inter_op_threads", inter_op_threads),
+        ):
             if type(value) is not int or value <= 0:
                 raise ValueError(f"{key} must be a positive integer")
         for key, value in (("score_threshold", score_threshold), ("nms_threshold", nms_threshold)):
@@ -39,14 +45,18 @@ class YunetAuraFaceAdapter:
         if isinstance(providers, str) or not providers or any(not isinstance(p, str) or not p for p in providers):
             raise ValueError("providers must be a non-empty sequence of provider names")
         self._models = {}
-        for label, path, expected in (("yunet", yunet_model_path, yunet_sha256),
-                                      ("auraface", auraface_model_path, auraface_sha256)):
+        for label, path, expected in (
+            ("yunet", yunet_model_path, yunet_sha256),
+            ("auraface", auraface_model_path, auraface_sha256),
+        ):
             path = Path(path).expanduser().resolve(strict=True)
             if not path.is_file() or path.stat().st_size == 0:
                 raise ValueError(f"{label} model must be a non-empty file")
             with path.open("rb") as stream:
                 digest = hashlib.file_digest(stream, "sha256").hexdigest()
-            if expected is not None and (not isinstance(expected, str) or len(expected) != 64 or expected.lower() != digest):
+            if expected is not None and (
+                not isinstance(expected, str) or len(expected) != 64 or expected.lower() != digest
+            ):
                 raise ValueError(f"{label} model SHA256 mismatch")
             self._models[label] = {"path": str(path), "sha256": digest}
         self.max_image_dimension = max_image_dimension
@@ -64,7 +74,6 @@ class YunetAuraFaceAdapter:
         self.name = name
 
     def search(self, gallery, scan):
-        """Return score-only cosine similarities; malformed media is an error."""
         try:
             identities = [reference.identity_id for reference in gallery]
             if len(set(identities)) != len(identities):
@@ -77,7 +86,9 @@ class YunetAuraFaceAdapter:
                 if known_vector is None:
                     known = tuple(self._runtime.encode(reference.path))
                     if len(known) != 1:
-                        raise ValueError(f"reference image requires exactly one face: {reference.id} (found {len(known)})")
+                        raise ValueError(
+                            f"reference image requires exactly one face: {reference.id} (found {len(known)})"
+                        )
                     known_vector = _normalized(known[0])
                     self._reference_cache[reference.path] = known_vector
                 prepared.append((reference.identity_id, known_vector))
@@ -86,9 +97,11 @@ class YunetAuraFaceAdapter:
                 return SearchResult(False)
             scores = []
             for identity_id, known_vector in prepared:
-                scores.append(FaceScore(identity_id, max(
-                    float(max(-1.0, min(1.0, known_vector @ observed))) for observed in unknown
-                )))
+                scores.append(
+                    FaceScore(
+                        identity_id, max(float(max(-1.0, min(1.0, known_vector @ observed))) for observed in unknown)
+                    )
+                )
             return SearchResult(True, tuple(scores))
         except Exception as exc:
             return SearchResult(False, error=f"{type(exc).__name__}: {exc}")
@@ -99,21 +112,32 @@ class YunetAuraFaceAdapter:
                 return version(package)
             except PackageNotFoundError:
                 return None
-        return {"name": self.name, "adapter_version": 2,
-                "models": {key: dict(value) for key, value in self._models.items()},
-                "preprocessing_version": "exif-rgb-bgr-bound-v1/yunet-zero-face-scale-fallback-v1/arcface112-similarity-v1/rgb-nchw-127.5-v1",
-                "max_image_dimension": self.max_image_dimension,
-                "detector": {"score_threshold": self.score_threshold, "nms_threshold": self.nms_threshold,
-                             "top_k": self.top_k, "input_size": "bounded-image-size", "backend": "opencv-cpu",
-                             "fallback_max_dimension": self.detector_fallback_max_dimension,
-                             "fallback_policy": "only-if-zero-faces-and-image-larger;remap-to-bounded-image"},
-                "providers": list(self.providers),
-                "active_providers": getattr(self._runtime, "providers", None),
-                "intra_op_threads": self.intra_op_threads,
-                "inter_op_threads": self.inter_op_threads,
-                "reference_policy": "one-image-per-identity/exactly-one-face",
-                "score_semantics": "normalized-cosine-max-over-scan-faces",
-                "runtime_versions": {p: installed(p) for p in ("numpy", "Pillow", "opencv-python-headless", "opencv-python", "onnxruntime")}}
+
+        return {
+            "name": self.name,
+            "adapter_version": 2,
+            "models": {key: dict(value) for key, value in self._models.items()},
+            "preprocessing_version": "exif-rgb-bgr-bound-v1/yunet-zero-face-scale-fallback-v1/arcface112-similarity-v1/rgb-nchw-127.5-v1",
+            "max_image_dimension": self.max_image_dimension,
+            "detector": {
+                "score_threshold": self.score_threshold,
+                "nms_threshold": self.nms_threshold,
+                "top_k": self.top_k,
+                "input_size": "bounded-image-size",
+                "backend": "opencv-cpu",
+                "fallback_max_dimension": self.detector_fallback_max_dimension,
+                "fallback_policy": "only-if-zero-faces-and-image-larger;remap-to-bounded-image",
+            },
+            "providers": list(self.providers),
+            "active_providers": getattr(self._runtime, "providers", None),
+            "intra_op_threads": self.intra_op_threads,
+            "inter_op_threads": self.inter_op_threads,
+            "reference_policy": "one-image-per-identity/exactly-one-face",
+            "score_semantics": "normalized-cosine-max-over-scan-faces",
+            "runtime_versions": {
+                p: installed(p) for p in ("numpy", "Pillow", "opencv-python-headless", "opencv-python", "onnxruntime")
+            },
+        }
 
 
 def _normalized(vector):
@@ -128,17 +152,10 @@ def _normalized(vector):
     return vector / norm
 
 
-_ARCFACE_TEMPLATE = ((38.2946, 51.6963), (73.5318, 51.5014),
-                     (56.0252, 71.7366), (41.5493, 92.3655),
-                     (70.7299, 92.2041))
+_ARCFACE_TEMPLATE = ((38.2946, 51.6963), (73.5318, 51.5014), (56.0252, 71.7366), (41.5493, 92.3655), (70.7299, 92.2041))
 
 
 def _similarity_transform(landmarks):
-    """Least-squares, orientation-preserving similarity, with no random RANSAC.
-
-    YuNet emits subject right eye (image left), left eye, nose, right and
-    left mouth corners, in the same order as the standard ArcFace template.
-    """
     import numpy as np
 
     points = np.asarray(landmarks, dtype=np.float64)
@@ -156,8 +173,6 @@ def _similarity_transform(landmarks):
 
 
 class _NativeRuntime:
-    """Lazy native boundary. Explicit local artifacts only; never downloads."""
-
     def __init__(self, adapter):
         import cv2
         import onnxruntime as ort
@@ -169,16 +184,22 @@ class _NativeRuntime:
         options = ort.SessionOptions()
         options.intra_op_num_threads = adapter.intra_op_threads
         options.inter_op_num_threads = adapter.inter_op_threads
-        self.session = ort.InferenceSession(adapter._models["auraface"]["path"],
-                                            sess_options=options, providers=list(adapter.providers))
+        self.session = ort.InferenceSession(
+            adapter._models["auraface"]["path"], sess_options=options, providers=list(adapter.providers)
+        )
         self.session.disable_fallback()
         if self.session.get_providers() != list(adapter.providers):
-            raise RuntimeError(f"ONNX provider fallback: requested {adapter.providers}, active {self.session.get_providers()}")
+            raise RuntimeError(
+                f"ONNX provider fallback: requested {adapter.providers}, active {self.session.get_providers()}"
+            )
         self.providers = self.session.get_providers()
         inputs, outputs = self.session.get_inputs(), self.session.get_outputs()
-        if (len(inputs) != 1 or inputs[0].type != "tensor(float)"
-                or len(inputs[0].shape) != 4
-                or tuple(inputs[0].shape[1:]) != (3, 112, 112)):
+        if (
+            len(inputs) != 1
+            or inputs[0].type != "tensor(float)"
+            or len(inputs[0].shape) != 4
+            or tuple(inputs[0].shape[1:]) != (3, 112, 112)
+        ):
             raise ValueError("AuraFace model must accept one float32 NCHW RGB input (1,3,112,112)")
         if len(outputs) != 1:
             raise ValueError("AuraFace model must expose one 512-dimensional embedding output")
@@ -187,9 +208,15 @@ class _NativeRuntime:
         self.max_image_dimension = adapter.max_image_dimension
         self.detector_fallback_max_dimension = adapter.detector_fallback_max_dimension
         self.detector = cv2.FaceDetectorYN.create(
-            adapter._models["yunet"]["path"], "", (320, 320),
-            adapter.score_threshold, adapter.nms_threshold, adapter.top_k,
-            cv2.dnn.DNN_BACKEND_OPENCV, cv2.dnn.DNN_TARGET_CPU)
+            adapter._models["yunet"]["path"],
+            "",
+            (320, 320),
+            adapter.score_threshold,
+            adapter.nms_threshold,
+            adapter.top_k,
+            cv2.dnn.DNN_BACKEND_OPENCV,
+            cv2.dnn.DNN_TARGET_CPU,
+        )
 
     def encode(self, path):
         import numpy as np
@@ -201,8 +228,9 @@ class _NativeRuntime:
                 width, height = image.size
                 scale = min(1.0, self.max_image_dimension / max(width, height))
                 if scale < 1:
-                    image = image.resize((max(1, round(width * scale)), max(1, round(height * scale))),
-                                         Image.Resampling.BILINEAR)
+                    image = image.resize(
+                        (max(1, round(width * scale)), max(1, round(height * scale))), Image.Resampling.BILINEAR
+                    )
                 bgr = np.ascontiguousarray(np.asarray(image, dtype=np.uint8)[:, :, ::-1])
         except Exception as exc:
             raise ValueError(f"image decode failed: {path}: {exc}") from exc
@@ -212,9 +240,9 @@ class _NativeRuntime:
             if (face[2:4] <= 0).any() or not 0 <= face[14] <= 1:
                 raise ValueError("YuNet returned invalid bounding box or confidence")
             matrix = _similarity_transform(face[4:14].reshape(5, 2))
-            aligned = self.cv2.warpAffine(bgr, matrix, (112, 112),
-                                          flags=self.cv2.INTER_LINEAR,
-                                          borderMode=self.cv2.BORDER_CONSTANT, borderValue=0)
+            aligned = self.cv2.warpAffine(
+                bgr, matrix, (112, 112), flags=self.cv2.INTER_LINEAR, borderMode=self.cv2.BORDER_CONSTANT, borderValue=0
+            )
             rgb = aligned[:, :, ::-1].astype(np.float32)
             blob = np.ascontiguousarray(((rgb - 127.5) / 127.5).transpose(2, 0, 1)[None])
             result = self.session.run(None, {self.input_name: blob})
@@ -224,13 +252,6 @@ class _NativeRuntime:
         return tuple(embeddings)
 
     def _detect_faces(self, bgr):
-        """Retry one fixed smaller scale only on zero detections.
-
-        YuNet's documented training range is approximately 10–300 pixel faces:
-        https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet
-        Recognition always samples the original bounded image, after mapping
-        detection coordinates back with the actual rounded x/y resize ratios.
-        """
         import numpy as np
 
         def detect(image):

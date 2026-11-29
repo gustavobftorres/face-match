@@ -1,7 +1,9 @@
 import logging
 import os
+
 from celery import Celery
 from celery.signals import worker_init
+
 from app.core.config import settings
 from app.db.runtime_role import assert_safe_runtime_role
 

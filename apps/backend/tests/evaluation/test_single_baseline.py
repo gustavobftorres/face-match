@@ -1,15 +1,15 @@
 import json
 
-from app.evaluation import DecisionPolicy, EvaluationPlan, load_manifest
 from test_holdout import DistanceAdapter, holdout
+
+from app.evaluation import DecisionPolicy, EvaluationPlan, load_manifest
 
 
 def test_evaluate_baseline_runs_each_holdout_scan_once_and_emits_only_baseline(tmp_path):
     from app.evaluation import evaluate_baseline
 
     policy = DecisionPolicy("production_distance")
-    plan = EvaluationPlan(holdout(tmp_path), tmp_path / "run", baseline=policy,
-                          candidate=policy, mode="test_only")
+    plan = EvaluationPlan(holdout(tmp_path), tmp_path / "run", baseline=policy, candidate=policy, mode="test_only")
     adapter = DistanceAdapter()
     run = evaluate_baseline(plan, adapter)
     assert adapter.seen == ["positive", "boundary", "negative"]
@@ -35,8 +35,9 @@ def test_evaluate_baseline_runs_each_holdout_scan_once_and_emits_only_baseline(t
 
 
 def test_evaluate_baseline_preserves_default_calibration_mode(tmp_path):
-    from app.evaluation import evaluate_baseline
     from test_cli import LegacySyntheticAdapter, cli_files
+
+    from app.evaluation import evaluate_baseline
 
     cli_files(tmp_path)
     plan = EvaluationPlan(load_manifest(tmp_path / "manifest.toml"), tmp_path / "run")

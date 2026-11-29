@@ -1,15 +1,29 @@
+import re
 from html import unescape
 from io import BytesIO
-import re
-from typing import Dict, List, Optional, Tuple
+
 import httpx
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
+
 from app.core.config import settings
 
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".heic")
 DOWNLOAD_TIMEOUT = httpx.Timeout(connect=15.0, read=120.0, write=15.0, pool=15.0)
-NON_IMAGE_EXTENSIONS = (".pdf", ".txt", ".csv", ".zip", ".rar", ".mp4", ".mov", ".avi", ".doc", ".docx", ".xls", ".xlsx")
+NON_IMAGE_EXTENSIONS = (
+    ".pdf",
+    ".txt",
+    ".csv",
+    ".zip",
+    ".rar",
+    ".mp4",
+    ".mov",
+    ".avi",
+    ".doc",
+    ".docx",
+    ".xls",
+    ".xlsx",
+)
 
 
 def get_drive_service(access_token: str):
@@ -51,7 +65,7 @@ def _resolve_public_shortcut(file_id: str) -> str:
     return match.group(1) if match else file_id
 
 
-def parse_public_embedded_folder(html: str, default_name: str = "Drive Album") -> Tuple[str, List[Dict[str, str]]]:
+def parse_public_embedded_folder(html: str, default_name: str = "Drive Album") -> tuple[str, list[dict[str, str]]]:
     if 'class="flip-entries"' not in html:
         raise PermissionError("Google Drive folder is private or embedded listing is unavailable")
 
@@ -64,7 +78,7 @@ def parse_public_embedded_folder(html: str, default_name: str = "Drive Album") -
             folder_name = cleaned_title
 
     blocks = re.split(r'<div\b(?=[^>]*\bclass="flip-entry"(?:\s|>))', html)[1:]
-    files: List[Dict[str, str]] = []
+    files: list[dict[str, str]] = []
     seen_ids = set()
 
     for block in blocks:
@@ -97,7 +111,7 @@ def parse_public_embedded_folder(html: str, default_name: str = "Drive Album") -
     return folder_name, files
 
 
-def list_public_drive_folder(folder_link: str) -> Tuple[str, List[Dict[str, str]]]:
+def list_public_drive_folder(folder_link: str) -> tuple[str, list[dict[str, str]]]:
     folder_id = extract_folder_id(folder_link)
     embedded_url = settings.DRIVE_EMBEDDED_FOLDER_URL.format(folder_id=folder_id)
     with httpx.Client(follow_redirects=True, timeout=30.0) as client:
@@ -113,7 +127,7 @@ def list_public_drive_folder(folder_link: str) -> Tuple[str, List[Dict[str, str]
     )
 
 
-def list_drive_files(folder_link: str, access_token: Optional[str] = None) -> List[Dict]:
+def list_drive_files(folder_link: str, access_token: str | None = None) -> list[dict]:
     if not access_token:
         _, files = list_public_drive_folder(folder_link)
         return files
@@ -126,12 +140,16 @@ def list_drive_files(folder_link: str, access_token: Optional[str] = None) -> Li
     page_token = None
 
     while True:
-        results = service.files().list(
-            q=query,
-            pageSize=100,
-            fields="nextPageToken, files(id, name, webContentLink, thumbnailLink)",
-            pageToken=page_token,
-        ).execute()
+        results = (
+            service.files()
+            .list(
+                q=query,
+                pageSize=100,
+                fields="nextPageToken, files(id, name, webContentLink, thumbnailLink)",
+                pageToken=page_token,
+            )
+            .execute()
+        )
 
         files.extend(results.get("files", []))
         page_token = results.get("nextPageToken")
@@ -141,7 +159,7 @@ def list_drive_files(folder_link: str, access_token: Optional[str] = None) -> Li
     return files
 
 
-def download_drive_file(file_id: str, access_token: Optional[str] = None) -> bytes:
+def download_drive_file(file_id: str, access_token: str | None = None) -> bytes:
     if access_token:
         headers = {"Authorization": f"Bearer {access_token}"}
         download_url = settings.DRIVE_API_FILE_MEDIA_URL.format(file_id=file_id)
@@ -149,7 +167,9 @@ def download_drive_file(file_id: str, access_token: Optional[str] = None) -> byt
         headers = {}
         download_url = settings.DRIVE_PUBLIC_DOWNLOAD_URL.format(file_id=file_id)
     buffer = BytesIO()
-    with httpx.stream("GET", download_url, headers=headers, follow_redirects=True, timeout=DOWNLOAD_TIMEOUT) as response:
+    with httpx.stream(
+        "GET", download_url, headers=headers, follow_redirects=True, timeout=DOWNLOAD_TIMEOUT
+    ) as response:
         response.raise_for_status()
         content_type = response.headers.get("content-type", "").lower()
         if content_type.startswith("text/html"):

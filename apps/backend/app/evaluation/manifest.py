@@ -9,7 +9,7 @@ from .models import EvaluationManifest, ReferenceImage, Scan
 
 
 class ManifestError(ValueError):
-    """The evaluation manifest is invalid or unsafe to evaluate."""
+    pass
 
 
 def load_manifest(path: str | Path, *, mode: str = "calibration_test") -> EvaluationManifest:
@@ -32,9 +32,7 @@ def load_manifest(path: str | Path, *, mode: str = "calibration_test") -> Evalua
     if not media_root.is_dir():
         raise ManifestError(f"media_root is not a directory: {media_root}")
 
-    references = tuple(
-        _reference(item, media_root) for item in _tables(document, "references")
-    )
+    references = tuple(_reference(item, media_root) for item in _tables(document, "references"))
     scans = tuple(_scan(item, media_root) for item in _tables(document, "scans"))
     _unique_ids(references, "reference")
     _unique_ids(scans, "scan")
@@ -61,9 +59,7 @@ def validate_manifest(manifest: EvaluationManifest, *, mode: str = "calibration_
         isinstance(item, ReferenceImage) for item in manifest.references
     ):
         raise ManifestError("references must be a tuple of ReferenceImage values")
-    if not isinstance(manifest.scans, tuple) or not all(
-        isinstance(item, Scan) for item in manifest.scans
-    ):
+    if not isinstance(manifest.scans, tuple) or not all(isinstance(item, Scan) for item in manifest.scans):
         raise ManifestError("scans must be a tuple of Scan values")
     _unique_ids(manifest.references, "reference")
     _unique_ids(manifest.scans, "scan")
@@ -87,12 +83,9 @@ def validate_manifest(manifest: EvaluationManifest, *, mode: str = "calibration_
         _validate_id(scan.id, "scan id")
         _validate_media(scan.path, media_root)
         if not isinstance(scan.expected_identity_ids, tuple) or not all(
-            isinstance(identity, str) and identity.strip()
-            for identity in scan.expected_identity_ids
+            isinstance(identity, str) and identity.strip() for identity in scan.expected_identity_ids
         ):
-            raise ManifestError(
-                "expected_identity_ids must be a tuple of non-empty strings"
-            )
+            raise ManifestError("expected_identity_ids must be a tuple of non-empty strings")
         if len(scan.expected_identity_ids) != len(set(scan.expected_identity_ids)):
             raise ManifestError(f"duplicate expected identity in scan {scan.id!r}")
         _validate_split(scan.split, "scan")
@@ -101,8 +94,7 @@ def validate_manifest(manifest: EvaluationManifest, *, mode: str = "calibration_
         missing = set(scan.expected_identity_ids) - references_by_split[scan.split]
         if missing:
             raise ManifestError(
-                f"scan {scan.id!r} has identities without a {scan.split} reference: "
-                f"{', '.join(sorted(missing))}"
+                f"scan {scan.id!r} has identities without a {scan.split} reference: {', '.join(sorted(missing))}"
             )
     if mode == "test_only":
         if scans_by_split["calibration"] or references_by_split["calibration"]:
@@ -113,10 +105,7 @@ def validate_manifest(manifest: EvaluationManifest, *, mode: str = "calibration_
         raise ManifestError("manifest needs calibration and test scans")
     overlap = identities_by_split["calibration"] & identities_by_split["test"]
     if overlap:
-        raise ManifestError(
-            "calibration and test must be identity-disjoint; overlap: "
-            + ", ".join(sorted(overlap))
-        )
+        raise ManifestError("calibration and test must be identity-disjoint; overlap: " + ", ".join(sorted(overlap)))
     _validate_split_media_is_distinct(manifest)
 
 
@@ -148,10 +137,7 @@ def _validate_split_media_is_distinct(manifest: EvaluationManifest) -> None:
         digest = _sha256(path)
         previous = hashes.get(digest)
         if previous is not None and previous[0] != item.split:
-            raise ManifestError(
-                "media reused across calibration and test: "
-                f"{previous[1]} and {path}"
-            )
+            raise ManifestError(f"media reused across calibration and test: {previous[1]} and {path}")
         hashes[digest] = (item.split, path)
 
 
@@ -236,14 +222,10 @@ def _unique_ids(items: tuple[ReferenceImage, ...] | tuple[Scan, ...], label: str
         raise ManifestError(f"duplicate {label} id")
 
 
-def _validate_keys(
-    value: dict[str, Any], label: str, *, required: set[str]
-) -> None:
+def _validate_keys(value: dict[str, Any], label: str, *, required: set[str]) -> None:
     unknown = set(value) - required
     if unknown:
         raise ManifestError(f"unknown {label} fields: {', '.join(sorted(unknown))}")
     missing = required - set(value)
     if missing:
-        raise ManifestError(
-            f"missing required {label} fields: {', '.join(sorted(missing))}"
-        )
+        raise ManifestError(f"missing required {label} fields: {', '.join(sorted(missing))}")

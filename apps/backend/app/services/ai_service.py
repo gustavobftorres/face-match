@@ -1,12 +1,14 @@
+import logging
+from io import BytesIO
+
 import face_recognition
 import numpy as np
-from io import BytesIO
 from PIL import Image, ImageOps, UnidentifiedImageError
-import logging
 
 logger = logging.getLogger(__name__)
 
 MAX_IMAGE_DIMENSION = 1000
+
 
 def get_face_encodings(image_content: bytes):
     try:

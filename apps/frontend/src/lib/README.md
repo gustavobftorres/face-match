@@ -9,3 +9,5 @@ Core frontend utilities, host-routing helpers, shared TypeScript contracts, anim
 - `api.ts`: Selfie encoding (`fileToBase64`, `resizeImageForUpload`) and the optional Google Drive OAuth URL/code exchange (`fetchAuthUrl`, `exchangeCode`, via `VITE_API_URL`).
 - `types.ts`: Search result shapes (`FaceSearchMatch`, `SearchResponse`) and Drive OAuth `AuthState`.
 - `animations.ts` & `utils.ts`: Framer Motion springs/variants and Tailwind class merging helper.
+- `brand-colors.ts`: Pure color helpers for tenant palettes (`BRAND_COLOR_KEYS`, hex validation, WCAG `contrastRatio`, `brandContrastIssues`, `mixColors`, `withAlpha`, `darken`, `deriveMotifPalette`). Covered by `tests/brand-colors.test.mjs`.
+- `host.ts` `rememberCanvasColor`: Applies the resolved tenant canvas to `<html>`/`theme-color` and stores it as `fm_canvas:<hostname>` so `index.html` pre-paints custom backgrounds without a flash.

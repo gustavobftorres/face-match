@@ -27,7 +27,13 @@ export function DaisyMark({ size = 28, className = "" }: { size?: number; classN
   );
 }
 
-export function SquiggleUnderline({ className = "" }: { className?: string }) {
+interface SquiggleUnderlineProps {
+  className?: string;
+  thickColor?: string;
+  thinColor?: string;
+}
+
+export function SquiggleUnderline({ className = "", thickColor = "#F7B519", thinColor = "#E6511A" }: SquiggleUnderlineProps) {
   return (
     <svg
       viewBox="0 0 260 18"
@@ -39,13 +45,13 @@ export function SquiggleUnderline({ className = "" }: { className?: string }) {
     >
       <path
         d="M3 12C45 4 86 15 130 9C174 3 216 14 257 7"
-        stroke="#F7B519"
+        stroke={thickColor}
         strokeWidth="6"
         strokeLinecap="round"
       />
       <path
         d="M8 12C50 5 90 15 132 9C175 4 214 14 253 8"
-        stroke="#E6511A"
+        stroke={thinColor}
         strokeWidth="2.5"
         strokeLinecap="round"
       />
@@ -53,7 +59,10 @@ export function SquiggleUnderline({ className = "" }: { className?: string }) {
   );
 }
 
-export function WaveHorizon({ className = "" }: { className?: string }) {
+const SIQUI_WAVE_COLORS = ["#F7B519", "#F383AA", "#BA78D3", "#E6511A", "#6D238E"];
+
+export function WaveHorizon({ className = "", colors = SIQUI_WAVE_COLORS }: { className?: string; colors?: string[] }) {
+  const layer = (index: number) => colors[index % colors.length];
   return (
     <div className={`relative w-full overflow-hidden select-none pointer-events-none ${className}`}>
       <svg
@@ -65,23 +74,23 @@ export function WaveHorizon({ className = "" }: { className?: string }) {
       >
         <path
           d="M0 72C210 24 410 112 680 62C950 12 1170 88 1440 42V130H0V72Z"
-          fill="#F7B519"
+          fill={layer(0)}
         />
         <path
           d="M0 88C240 44 470 118 760 72C1040 28 1220 96 1440 58V130H0V88Z"
-          fill="#F383AA"
+          fill={layer(1)}
         />
         <path
           d="M0 100C280 64 520 122 830 84C1110 50 1280 106 1440 74V130H0V100Z"
-          fill="#BA78D3"
+          fill={layer(2)}
         />
         <path
           d="M0 112C320 84 590 126 910 96C1180 72 1320 116 1440 92V130H0V112Z"
-          fill="#E6511A"
+          fill={layer(3)}
         />
         <path
           d="M0 121C380 104 680 130 1020 112C1250 100 1360 122 1440 108V130H0V121Z"
-          fill="#6D238E"
+          fill={layer(4)}
         />
       </svg>
     </div>

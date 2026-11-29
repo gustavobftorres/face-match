@@ -91,6 +91,7 @@ export function SelfieUploader({
             file={selectedFile}
             isSearching={isSearching}
             onClear={handleClear}
+            theme={theme}
           />
         ) : (
           <motion.div

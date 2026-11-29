@@ -206,6 +206,7 @@ export type AdminBranding = {
 };
 export type BrandingUpdatePayload = {
   palette?: string;
+  colors?: PaletteColors;
   tagline?: string | null;
   instagram_url?: string | null;
 };
@@ -237,6 +238,8 @@ export const updateAdminBranding = (update: string | BrandingUpdatePayload) => {
     body: JSON.stringify(payload),
   });
 };
+export const getAdminPaletteSuggestion = () =>
+  request<{ colors: PaletteColors }>("/admin/branding/palette-suggestion");
 export function uploadAdminLogo(logo: File) {
   const data = new FormData();
   data.append("logo", logo);

@@ -15,6 +15,7 @@ export interface ClientThemeConfig {
   accent: string;
   accentSoft: string;
   dotPalette: string[];
+  motifPalette: string[];
   cardRadiusClass: string;
   buttonRadiusClass: string;
   eyebrowText: string;

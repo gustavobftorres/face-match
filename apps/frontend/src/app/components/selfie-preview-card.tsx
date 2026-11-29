@@ -1,13 +1,17 @@
+import type { CSSProperties } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { X, Check } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { scaleInPop } from "@/lib/animations";
+import { withAlpha } from "@/lib/brand-colors";
+import { ClientThemeConfig } from "@/themes/types";
 
 interface SelfiePreviewCardProps {
   previewUrl: string;
   file: File;
   isSearching?: boolean;
   onClear: () => void;
+  theme: ClientThemeConfig;
 }
 
 export function SelfiePreviewCard({
@@ -15,8 +19,10 @@ export function SelfiePreviewCard({
   file,
   isSearching,
   onClear,
+  theme,
 }: SelfiePreviewCardProps) {
   const prefersReducedMotion = useReducedMotion();
+  const edge = withAlpha(theme.ink, 0.12);
 
   return (
     <motion.div
@@ -25,10 +31,14 @@ export function SelfiePreviewCard({
       initial={prefersReducedMotion ? false : "hidden"}
       animate="visible"
       exit="exit"
-      className="relative flex items-center justify-between gap-3 p-3.5 rounded-2xl border border-[#211E1D]/12 bg-white shadow-2xs"
+      className="relative flex items-center justify-between gap-3 p-3.5 rounded-2xl border shadow-2xs"
+      style={{ borderColor: edge, backgroundColor: theme.surfaceBg }}
     >
       <div className="flex items-center gap-3.5 min-w-0">
-        <div className="relative h-16 w-16 shrink-0 rounded-2xl overflow-hidden border border-[#211E1D]/12 bg-[#F4EFE3]">
+        <div
+          className="relative h-16 w-16 shrink-0 rounded-2xl overflow-hidden border"
+          style={{ borderColor: edge, backgroundColor: theme.surfaceMutedBg }}
+        >
           <img
             src={previewUrl}
             alt="Selfie selecionada"
@@ -44,7 +54,8 @@ export function SelfiePreviewCard({
                 ease: "easeInOut",
                 repeatType: "reverse",
               }}
-              className="absolute inset-x-0 h-5 bg-gradient-to-b from-transparent via-[#F7B519]/80 to-transparent"
+              className="absolute inset-x-0 h-5"
+              style={{ background: `linear-gradient(to bottom, transparent, ${withAlpha(theme.accent, 0.8)}, transparent)` }}
             />
           )}
         </div>
@@ -56,7 +67,7 @@ export function SelfiePreviewCard({
               <span>{isSearching ? "Buscando..." : "Foto pronta"}</span>
             </Badge>
           </div>
-          <p className="text-sm font-medium text-[#211E1D] truncate">{file.name}</p>
+          <p className="text-sm font-medium truncate" style={{ color: theme.ink }}>{file.name}</p>
         </div>
       </div>
 
@@ -65,7 +76,14 @@ export function SelfiePreviewCard({
         onClick={onClear}
         disabled={isSearching}
         aria-label="Remover foto"
-        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#6E675F] hover:text-[#211E1D] hover:bg-[#F4EFE3] transition-colors disabled:opacity-40 cursor-pointer"
+        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--clear-ink)] hover:text-[var(--clear-ink-hover)] hover:bg-[var(--clear-hover)] transition-colors disabled:opacity-40 cursor-pointer"
+        style={
+          {
+            "--clear-ink": theme.inkMuted,
+            "--clear-ink-hover": theme.ink,
+            "--clear-hover": theme.surfaceMutedBg,
+          } as CSSProperties
+        }
       >
         <X className="h-4 w-4" />
       </button>

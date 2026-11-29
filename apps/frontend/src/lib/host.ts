@@ -50,3 +50,16 @@ export function getClientStaticLogoPath(slug?: string | null): string | null {
   }
   return null;
 }
+
+export const CANVAS_STORAGE_PREFIX = "fm_canvas:";
+
+export function rememberCanvasColor(color: string) {
+  if (typeof window === "undefined") return;
+  document.documentElement.style.backgroundColor = color;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", color);
+  try {
+    window.localStorage.setItem(`${CANVAS_STORAGE_PREFIX}${window.location.hostname.toLowerCase()}`, color);
+  } catch {
+    return;
+  }
+}

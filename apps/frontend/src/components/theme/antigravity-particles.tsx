@@ -12,7 +12,7 @@ interface Particle {
   tilt: number;
 }
 
-const PALETTE_COLORS = [
+const DEFAULT_PARTICLE_COLORS = [
   "#E6511A",
   "#F7B519",
   "#BA78D3",
@@ -21,7 +21,7 @@ const PALETTE_COLORS = [
   "#82C5B6",
 ];
 
-function createParticles(count: number): Particle[] {
+function createParticles(count: number, colors: string[]): Particle[] {
   return Array.from({ length: count }, (_, idx) => {
     const t = idx / count;
     return {
@@ -29,7 +29,7 @@ function createParticles(count: number): Particle[] {
       ringRadiusRatio: 0.68 + ((idx * 37) % 100) / 210,
       length: 5 + (idx % 4) * 2.2,
       width: 2.1 + (idx % 2) * 0.7,
-      color: PALETTE_COLORS[idx % PALETTE_COLORS.length],
+      color: colors[idx % colors.length],
       speed: 0.00018 + (idx % 5) * 0.00004,
       phase: (idx * 1.37) % (Math.PI * 2),
       tilt: (idx % 7) * 0.14 - 0.4,
@@ -37,7 +37,8 @@ function createParticles(count: number): Particle[] {
   });
 }
 
-export function AntigravityParticles() {
+export function AntigravityParticles({ colors = DEFAULT_PARTICLE_COLORS }: { colors?: string[] }) {
+  const colorKey = colors.join(",");
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const prefersReducedMotion = useReducedMotion();
 
@@ -47,7 +48,7 @@ export function AntigravityParticles() {
     const context = canvas.getContext("2d");
     if (!context) return;
 
-    const particles = createParticles(110);
+    const particles = createParticles(110, colorKey.split(","));
     const pointer = { x: -9999, y: -9999, active: false };
     let rafId = 0;
 
@@ -139,7 +140,7 @@ export function AntigravityParticles() {
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerleave", handlePointerLeave);
     };
-  }, [prefersReducedMotion]);
+  }, [prefersReducedMotion, colorKey]);
 
   return (
     <canvas

@@ -9,6 +9,7 @@ Pydantic `Settings` class loaded from repository-root and backend `.env` / `.env
 - `REDIS_URL` — broker and backend for Celery.
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` — OAuth and Google Identity credentials.
 - `DATABASE_URL` — runtime Postgres connection string (no `SUPERUSER`/`BYPASSRLS`/`CREATEROLE`, not the owner of the database, schema `public` or its tables, not a member of a privileged or `pg_*_all_data`/`pg_*_server_*` role). The API and worker refuse to start otherwise (`app.db.runtime_role`).
+- `DB_POOL_MIN_SIZE`, `DB_POOL_MAX_SIZE`, `DB_POOL_TIMEOUT`, `DB_POOL_MAX_IDLE`, `DB_POOL_MAX_LIFETIME` — per-process runtime connection pool sizing and timeouts (`app/db/pool.py`, defaults 1 / 10 / 10 s / 300 s / 1800 s).
 - `DATABASE_URL_UNPOOLED` — direct unpooled Postgres connection string for schema DDL and bulk migrations.
 - `DATABASE_ADMIN_URL` — optional owner/migration connection string for CLI provisioning scripts.
 - `APP_BASE_DOMAIN` — base domain used when deriving client subdomain links (e.g., `localhost` or `facematch.com`).
@@ -24,6 +25,8 @@ Pydantic `Settings` class loaded from repository-root and backend `.env` / `.env
 Creates and configures the shared `celery_app` instance, registering the background tasks in `app.workers.event_drive_tasks`.
 
 A `worker_init` receiver (`refuse_unsafe_runtime_role`) runs `assert_safe_runtime_role(settings.DATABASE_URL)` once in the main worker process before the pool and consumer start; on any failure it logs the reason at `CRITICAL` and raises `SystemExit(1)`. `worker_init` is used because Celery's signal dispatcher swallows ordinary exceptions from receivers, and a failure in `worker_process_init` would only kill pool children (which the parent respawns) instead of stopping the worker.
+
+A `worker_process_shutdown` receiver (`close_database_pools`) closes the child's runtime connection pools when a pool child exits (for example after `worker_max_tasks_per_child`). Each prefork child builds its own pool on first use (`app/db/pool.py`), so the worker holds at most `DB_POOL_MAX_SIZE` connections per child.
 
 **Key settings:**
 

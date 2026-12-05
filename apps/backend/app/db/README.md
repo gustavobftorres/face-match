@@ -61,6 +61,28 @@ Apply migration `006_client_hub_and_pgvector_events.sql` and rerun `python -m ap
 - Exposes `SECURITY DEFINER` function `public.list_public_hub_clients()` (granted only to the runtime role) so the root Business Hub can list active clients and their published events without granting cross-tenant table access.
 - `provision_tenant.py` supports `--theme-key`, `--tagline`, `--instagram-url`, and `--owner-password` to bootstrap email/password + Google owner access out-of-band.
 
+## Runtime connection pool
+
+Request handlers and workers never open a physical connection per query. `pool.py` keeps one `psycopg_pool.ConnectionPool` per database URL per process, created lazily under a lock. A process that inherits pools through `fork` (Celery prefork children, forking servers) forgets them in an `os.register_at_fork` hook and on any `os.getpid()` mismatch, without closing them (closing would terminate the parent's sockets), and builds its own. `pooled_connection(url)` borrows a connection for unscoped work (`lookup_tenant_hostname`, `list_public_hub_clients`); `tenant_session(url, tenant_id)` (`session.py`) borrows one, opens a single transaction, sets `app.tenant_id` with `set_config(..., true)` and yields. An empty URL raises instead of falling back to libpq defaults.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `DB_POOL_MIN_SIZE` | 1 | connections kept open per process |
+| `DB_POOL_MAX_SIZE` | 10 | hard cap on physical connections per process (API process or Celery child) |
+| `DB_POOL_TIMEOUT` | 10 | seconds a request waits for a free connection before `PoolTimeout` |
+| `DB_POOL_MAX_IDLE` | 300 | seconds before an idle connection above `min_size` is closed |
+| `DB_POOL_MAX_LIFETIME` | 1800 | seconds before a connection is recycled |
+
+Size the database for `DB_POOL_MAX_SIZE × (API processes + Celery worker children)` plus operator sessions. Connections are opened with `autocommit=True` and `connect_timeout=10` (unless the URL sets `connect_timeout`, same rule as `runtime_role.py`). When the pool is exhausted for `DB_POOL_TIMEOUT` seconds the API answers `503` with `Retry-After: 1` (handler in `app/main.py`) instead of hanging or answering `500`.
+
+Pool size vs threadpool: sync routes and `run_in_threadpool` calls share AnyIO's default 40-thread limiter, so with `DB_POOL_MAX_SIZE` below 40 a saturated API has threads waiting in the pool, each holding a threadpool slot for up to `DB_POOL_TIMEOUT` seconds; keep that timeout short enough that waiting threads do not starve unrelated threadpool work.
+
+`check=ConnectionPool.check_connection` costs one extra round trip per borrow; it is kept because managed providers such as Neon drop idle connections (compute suspend), and the check replaces a dead connection instead of failing the request.
+
+The API lifespan opens the pool right after `assert_safe_runtime_role` and waits up to `DB_POOL_TIMEOUT` for `DB_POOL_MIN_SIZE` connections (`open_pool`), so `DB_POOL_MIN_SIZE > DB_POOL_MAX_SIZE` or an unreachable database stops startup instead of producing errors on the first requests. It closes the pools on shutdown even if closing the image cache fails. The Celery parent never opens a pool (fork safety): each child creates its own lazily, and Celery closes it on `worker_process_shutdown`. Migrations, `provision_context`, `provision_tenant`, seeding and the startup role check keep their own direct connections.
+
+Context cleanup guarantees: `app.tenant_id` is only ever set transaction-locally, and `tenant_session` always ends its transaction (commit on success, rollback on any exception) before the connection goes back to the pool. `pooled_connection` ends any transaction a caller opened by hand (commit on success, rollback on error), and on return psycopg_pool rolls back anything still open (`INTRANS`/`INERROR`), closes a connection returned mid-query (`ACTIVE`) and discards broken ones, so the next borrower always starts `IDLE` with no tenant context and sees no tenant rows. `tests/db/test_connection_pool.py` checks this with `DB_POOL_MAX_SIZE=1` (same physical connection): after an exception, after a SQL error, after a caller left a transaction open, after the backend was terminated, and when alternating tenants. Never call `set_config('app.tenant_id', ..., false)` or `SET app.tenant_id`: session-level context would survive on a pooled connection.
+
 ## Runtime role startup check
 
 `runtime_role.py` exposes `assert_safe_runtime_role(database_url)`, which opens a read-only connection (`connect_timeout=10` unless the URL already sets `connect_timeout`) and raises `UnsafeRuntimeRoleError` naming every failed condition when `current_user`:

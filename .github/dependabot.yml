@@ -9,6 +9,9 @@ updates:
     groups:
       python-minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      - dependency-name: numpy
+        versions: [">=2.5"]
 
   - package-ecosystem: npm
     directory: /apps/frontend

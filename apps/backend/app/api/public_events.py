@@ -86,11 +86,7 @@ async def search_public_event_faces(
     background_tasks: BackgroundTasks,
     tid: UUID = Depends(tenant_id_for_host),
 ):
-    with tenant_session(settings.DATABASE_URL, tid) as conn:
-        event_row = conn.execute(
-            "SELECT photo_count, drive_access_token FROM events WHERE id = %s AND status = 'published'",
-            (event_id,),
-        ).fetchone()
+    event_row = await run_in_threadpool(event_face_store.get_published_event_search_info, tid, event_id)
     if not event_row:
         raise HTTPException(404, "Event not found")
     total_photos, event_access_token = event_row

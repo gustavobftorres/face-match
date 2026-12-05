@@ -207,6 +207,43 @@ def delete_event(event_id: UUID, request: Request, response: Response, auth=Depe
     response.headers.update(NO_STORE)
 
 
+def require_admin_event(auth, event_id: UUID) -> UUID:
+    with admin_session(auth) as (conn, tid, _role):
+        exists = conn.execute("SELECT 1 FROM events WHERE id = %s", (event_id,)).fetchone()
+        if not exists:
+            raise HTTPException(404, "Not found")
+    return tid
+
+
+def mark_event_indexing(auth, event_id: UUID, folder_id: str, access_token: str | None, photo_count: int):
+    with admin_session(auth) as (conn, _tid, _role):
+        return conn.execute(
+            f"""UPDATE events
+                SET drive_folder_id = %s,
+                    drive_access_token = %s,
+                    photo_count = %s,
+                    faces_count = 0,
+                    index_status = 'indexing',
+                    updated_at = now()
+                WHERE id = %s
+                RETURNING {EVENT_COLUMNS}""",
+            (folder_id, access_token, photo_count, event_id),
+        ).fetchone()
+
+
+def enqueue_event_files(tid: UUID, event_id: UUID, files: list[dict], access_token: str | None) -> None:
+    for file in files:
+        index_event_drive_file.delay(
+            tenant_id=str(tid),
+            event_id=str(event_id),
+            file_id=file["id"],
+            file_name=file.get("name", ""),
+            access_token=access_token,
+            download_url=file.get("webContentLink"),
+            thumbnail_url=file.get("thumbnailLink"),
+        )
+
+
 @router.post("/events/{event_id}/drive")
 async def index_event_drive(
     event_id: UUID,
@@ -216,10 +253,7 @@ async def index_event_drive(
     auth=Depends(authenticated),
 ):
     require_csrf(request, auth)
-    with admin_session(auth) as (conn, tid, _role):
-        exists = conn.execute("SELECT 1 FROM events WHERE id = %s", (event_id,)).fetchone()
-        if not exists:
-            raise HTTPException(404, "Not found")
+    tid = await run_in_threadpool(require_admin_event, auth, event_id)
 
     try:
         folder_id = extract_folder_id(body.drive_link)
@@ -241,19 +275,7 @@ async def index_event_drive(
     except DriveHttpError as exc:
         raise HTTPException(exc.status_code, f"Google Drive error: {exc.reason}") from exc
 
-    with admin_session(auth) as (conn, tid, _role):
-        row = conn.execute(
-            f"""UPDATE events
-                SET drive_folder_id = %s,
-                    drive_access_token = %s,
-                    photo_count = %s,
-                    faces_count = 0,
-                    index_status = 'indexing',
-                    updated_at = now()
-                WHERE id = %s
-                RETURNING {EVENT_COLUMNS}""",
-            (folder_id, access_token, len(files), event_id),
-        ).fetchone()
+    row = await run_in_threadpool(mark_event_indexing, auth, event_id, folder_id, access_token, len(files))
     if not row:
         raise HTTPException(404, "Not found")
 
@@ -267,16 +289,7 @@ async def index_event_drive(
     finally:
         await redis_client.aclose()
 
-    for file in files:
-        index_event_drive_file.delay(
-            tenant_id=str(tid),
-            event_id=str(event_id),
-            file_id=file["id"],
-            file_name=file.get("name", ""),
-            access_token=access_token,
-            download_url=file.get("webContentLink"),
-            thumbnail_url=file.get("thumbnailLink"),
-        )
+    await run_in_threadpool(enqueue_event_files, tid, event_id, files, access_token)
 
     response.headers.update(NO_STORE)
     return {

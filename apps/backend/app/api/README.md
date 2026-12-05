@@ -3,6 +3,9 @@
 ## Responsibilities
 This module exposes HTTP endpoints for the Face Match Business Hub, tenant-scoped public event face search, hybrid client sessions, and authenticated client administration.
 
+## Database access
+Every handler borrows connections from the per-process pool (`app/db/pool.py`): `pooled_connection` for `Host` lookup and the Hub listing, `tenant_session` for tenant work. Sync `def` routes and dependencies run in FastAPI's threadpool; `async def` routes (`search_public_event_faces`, `get_public_event_image`, `index_event_drive`) never touch the database on the event loop and call it through `run_in_threadpool`. Pool exhaustion surfaces as `503` (`app/main.py`).
+
 ## Files
 - `hub.py`:
   - `GET /api/v1/hub/clients` (root `HUB_HOSTS` only): Lists active clients with dynamic subdomain links, visual theme metadata, and published event summaries.

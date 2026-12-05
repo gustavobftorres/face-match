@@ -1,15 +1,15 @@
-import psycopg
 from fastapi import APIRouter, HTTPException, Request
 
 from app.api.tenant_context import extract_host_and_port
 from app.core.config import settings
+from app.db.pool import pooled_connection
 from app.services.branding import logo_token
 
 router = APIRouter()
 
 
 def fetch_hub_client_rows():
-    with psycopg.connect(settings.DATABASE_URL) as conn:
+    with pooled_connection(settings.DATABASE_URL) as conn:
         return conn.execute("SELECT * FROM public.list_public_hub_clients()").fetchall()
 
 

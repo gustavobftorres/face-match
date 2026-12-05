@@ -2,8 +2,10 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from psycopg_pool import PoolTimeout
 
 from app.api.app_session import router as app_session_router
 from app.api.auth import router as auth_router
@@ -14,6 +16,7 @@ from app.api.tenant_admin import router as tenant_admin_router
 from app.api.tenant_context import router as tenant_context_router
 from app.api.upload_limit import LogoUploadLimit
 from app.core.config import settings
+from app.db.pool import close_pools, open_pool
 from app.db.runtime_role import assert_safe_runtime_role
 from app.services.image_cache_service import image_cache_service
 
@@ -27,8 +30,14 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await asyncio.to_thread(assert_safe_runtime_role, settings.DATABASE_URL)
-    yield
-    await image_cache_service.close()
+    try:
+        await asyncio.to_thread(open_pool, settings.DATABASE_URL)
+        yield
+    finally:
+        try:
+            await image_cache_service.close()
+        finally:
+            await asyncio.to_thread(close_pools)
 
 
 app = FastAPI(
@@ -36,6 +45,13 @@ app = FastAPI(
     openapi_url=f"{settings.API_V1_STR}/openapi.json",
     lifespan=lifespan,
 )
+
+
+@app.exception_handler(PoolTimeout)
+async def database_pool_exhausted(_request: Request, error: PoolTimeout) -> JSONResponse:
+    logger.warning("database pool exhausted: %s", error)
+    return JSONResponse({"detail": "Service temporarily unavailable"}, status_code=503, headers={"Retry-After": "1"})
+
 
 app.add_middleware(LogoUploadLimit)
 

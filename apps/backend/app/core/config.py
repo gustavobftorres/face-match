@@ -21,6 +21,11 @@ class Settings(BaseSettings):
     DATABASE_URL: str = ""
     DATABASE_URL_UNPOOLED: str = ""
     DATABASE_ADMIN_URL: str = ""
+    DB_POOL_MIN_SIZE: int = 1
+    DB_POOL_MAX_SIZE: int = 10
+    DB_POOL_TIMEOUT: float = 10.0
+    DB_POOL_MAX_IDLE: float = 300.0
+    DB_POOL_MAX_LIFETIME: float = 1800.0
     APP_BASE_DOMAIN: str = "localhost"
     HUB_HOSTS: list[str] = ["localhost", "127.0.0.1"]
     SESSION_COOKIE_SECURE: bool = True

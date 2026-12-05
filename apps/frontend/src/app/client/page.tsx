@@ -15,6 +15,7 @@ import {
 import { resizeImageForUpload } from "@/lib/api";
 import { FaceSearchMatch, SearchResponse } from "@/lib/types";
 import { inferClientSlugFromHost } from "@/lib/host";
+import { resolveEventSelection } from "@/lib/event-selection";
 import { resolveClientTheme, resolveThemeByKey } from "@/themes/registry";
 import { fadeInUp } from "@/lib/animations";
 import { SelfieUploader } from "@/app/components/selfie-uploader";
@@ -42,62 +43,80 @@ export default function ClientHubPage() {
   const [activeModalImage, setActiveModalImage] = useState<FaceSearchMatch | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [linkedEventUnavailable, setLinkedEventUnavailable] = useState(false);
+  const searchRequestRef = useRef(0);
+  const selectedEventIdRef = useRef<string | null>(null);
 
   const theme = useMemo(
     () => (tenant ? resolveClientTheme(tenant) : resolveThemeByKey(inferClientSlugFromHost())),
     [tenant]
   );
 
-  const loadClientSpace = useCallback(async () => {
-    setLoading(true);
-    setNotFound(false);
-    try {
-      const [tenantData, eventsData] = await Promise.all([getTenant(), listPublicEvents()]);
-      setTenant(tenantData);
-      document.title = `${tenantData.name} · Face Match`;
-      setEvents(eventsData.events);
-      if (eventsData.events.length > 0) {
-        const matched = eventSlug
-          ? eventsData.events.find((item) => item.slug === eventSlug || item.id === eventSlug)
-          : undefined;
-        const chosen =
-          matched ||
-          eventsData.events.find((item) => item.index_status === "ready") ||
-          eventsData.events[0];
-        setSelectedEvent(chosen);
-      } else {
-        setSelectedEvent(null);
+  const invalidateSearch = useCallback(() => {
+    searchRequestRef.current += 1;
+    setIsSearching(false);
+    setSearchResponse(null);
+    setActiveModalImage(null);
+  }, []);
+
+  const selectEvent = useCallback(
+    (eventItem: PublicEvent | null) => {
+      const nextId = eventItem?.id ?? null;
+      if (selectedEventIdRef.current !== nextId) {
+        selectedEventIdRef.current = nextId;
+        invalidateSearch();
       }
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 404) {
-        setNotFound(true);
-      } else {
-        toast.error("Não foi possível carregar este espaço.");
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [eventSlug]);
+      setSelectedEvent(eventItem);
+    },
+    [invalidateSearch]
+  );
 
   useEffect(() => {
+    let cancelled = false;
+    const loadClientSpace = async () => {
+      setLoading(true);
+      setNotFound(false);
+      try {
+        const [tenantData, eventsData] = await Promise.all([getTenant(), listPublicEvents()]);
+        if (cancelled) return;
+        setTenant(tenantData);
+        document.title = `${tenantData.name} · Face Match`;
+        setEvents(eventsData.events);
+        const selection = resolveEventSelection(eventsData.events, eventSlug);
+        setLinkedEventUnavailable(selection.linkedEventUnavailable);
+        selectEvent(selection.event);
+      } catch (error) {
+        if (cancelled) return;
+        if (error instanceof ApiError && error.status === 404) {
+          setNotFound(true);
+        } else {
+          toast.error("Não foi possível carregar este espaço.");
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
     void loadClientSpace();
-  }, [loadClientSpace]);
+    return () => {
+      cancelled = true;
+    };
+  }, [eventSlug, selectEvent]);
 
   const scrollToStudio = () => {
     studioRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
   const handleSelectEvent = (eventItem: PublicEvent) => {
-    setSelectedEvent(eventItem);
-    setSearchResponse(null);
+    selectEvent(eventItem);
+    setLinkedEventUnavailable(false);
     if (eventSlug && eventSlug !== eventItem.slug) {
       navigate(`/eventos/${eventItem.slug}`, { replace: true });
     }
   };
 
   const handleFilePicked = (file: File | null) => {
+    invalidateSearch();
     setSelectedFile(file);
-    setSearchResponse(null);
     if (file) {
       setTimeout(() => {
         studioRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -114,11 +133,16 @@ export default function ClientHubPage() {
       toast.error("Envie uma selfie primeiro");
       return;
     }
+    searchRequestRef.current += 1;
+    const requestId = searchRequestRef.current;
+    const isCurrent = () => searchRequestRef.current === requestId;
     setIsSearching(true);
     setSearchResponse(null);
     try {
       const resized = await resizeImageForUpload(selectedFile);
+      if (!isCurrent()) return;
       const result = await searchPublicEventFaces(selectedEvent.id, resized);
+      if (!isCurrent()) return;
       const normalized: SearchResponse = {
         folder_id: result.event_id,
         total_photos: result.total_photos,
@@ -141,19 +165,21 @@ export default function ClientHubPage() {
         resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
       }, 120);
     } catch (error) {
+      if (!isCurrent()) return;
       const message = error instanceof Error ? error.message : "Erro ao buscar fotos";
       toast.error(message);
     } finally {
-      setIsSearching(false);
+      if (isCurrent()) setIsSearching(false);
     }
   };
 
+  const resultsEventId = searchResponse?.folder_id ?? null;
   const imageUrlBuilder = useCallback(
     (fileId: string, variant: "thumb" | "preview" | "full" = "thumb", download = false) => {
-      if (!selectedEvent) return "";
-      return getPublicEventImageUrl(selectedEvent.id, fileId, variant, download);
+      if (!resultsEventId) return "";
+      return getPublicEventImageUrl(resultsEventId, fileId, variant, download);
     },
-    [selectedEvent]
+    [resultsEventId]
   );
 
   if (notFound) {
@@ -243,6 +269,21 @@ export default function ClientHubPage() {
                       </span>
                     )}
                   </div>
+
+                  {linkedEventUnavailable && !selectedEvent && !loading && (
+                    <div
+                      role="status"
+                      className={`border px-4 py-3 ${theme.cardRadiusClass}`}
+                      style={{ borderColor: theme.border, backgroundColor: theme.surfaceMutedBg }}
+                    >
+                      <p className="text-sm font-medium" style={{ color: theme.ink }}>
+                        Este evento não está disponível.
+                      </p>
+                      <p className="mt-1 text-xs" style={{ color: theme.inkMuted }}>
+                        Ele pode ter sido encerrado ou removido. Escolha outro evento na lista acima.
+                      </p>
+                    </div>
+                  )}
 
                   <SelfieUploader
                     selectedFile={selectedFile}

@@ -10,4 +10,5 @@ Core frontend utilities, host-routing helpers, shared TypeScript contracts, anim
 - `types.ts`: Search result shapes (`FaceSearchMatch`, `SearchResponse`) and Drive OAuth `AuthState`.
 - `animations.ts` & `utils.ts`: Framer Motion springs/variants and Tailwind class merging helper.
 - `brand-colors.ts`: Pure color helpers for tenant palettes (`BRAND_COLOR_KEYS`, hex validation, WCAG `contrastRatio`, `brandContrastIssues`, `mixColors`, `withAlpha`, `darken`, `deriveMotifPalette`). Covered by `tests/brand-colors.test.mjs`.
+- `event-selection.ts`: Pure `resolveEventSelection(events, eventSlug)` used by the client hub. A linked slug matches by `slug` or `id`; when nothing matches it returns `event: null` with `linkedEventUnavailable: true` (never a substitute album). Without a slug it picks the first `index_status === "ready"` event, else the first event. Covered by `tests/event-selection.test.mjs`.
 - `host.ts` `rememberCanvasColor`: Applies the resolved tenant canvas to `<html>`/`theme-color` and stores it as `fm_canvas:<hostname>` so `index.html` pre-paints custom backgrounds without a flash.

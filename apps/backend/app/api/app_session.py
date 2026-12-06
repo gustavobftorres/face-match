@@ -3,7 +3,6 @@ import hmac
 import secrets
 from uuid import UUID, uuid4
 
-import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from google.auth.exceptions import GoogleAuthError
 from google.auth.transport import requests as google_requests
@@ -12,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.tenant_context import canonical_host
 from app.core.config import settings
+from app.db.pool import pooled_connection
 from app.db.session import tenant_session
 from app.services.password_service import verify_password
 
@@ -41,7 +41,7 @@ def digest(value: str) -> bytes:
 
 
 def tenant_id(host: str = Depends(canonical_host)) -> UUID:
-    with psycopg.connect(settings.DATABASE_URL) as conn:
+    with pooled_connection(settings.DATABASE_URL) as conn:
         row = conn.execute("SELECT public.lookup_tenant_hostname(%s)", (host,)).fetchone()
     if not row or not row[0]:
         raise HTTPException(404, "Not found")

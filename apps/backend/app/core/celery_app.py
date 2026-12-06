@@ -2,9 +2,10 @@ import logging
 import os
 
 from celery import Celery
-from celery.signals import worker_init
+from celery.signals import worker_init, worker_process_shutdown
 
 from app.core.config import settings
+from app.db.pool import close_pools
 from app.db.runtime_role import assert_safe_runtime_role
 
 logging.basicConfig(
@@ -62,3 +63,8 @@ def refuse_unsafe_runtime_role(**_kwargs) -> None:
     except Exception as error:
         logging.getLogger(__name__).critical("%s", error)
         raise SystemExit(1) from error
+
+
+@worker_process_shutdown.connect
+def close_database_pools(**_kwargs) -> None:
+    close_pools()

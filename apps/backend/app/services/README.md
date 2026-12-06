@@ -20,6 +20,7 @@ Tenant-scoped (`tenant_session` + PostgreSQL RLS) `pgvector` repository for `pub
 - `reset_event_faces(tenant_id, event_id)`: Clears indexed embeddings before re-indexing an event.
 - `save_event_face_encodings(...)`: Idempotently stores 128-d vectors per `(tenant_id, event_id, file_id)` and keeps `events.faces_count` synchronized.
 - `update_event_index_status(...)`: Updates `events.index_status`, `photo_count`, and `indexed_at`.
+- `get_published_event_search_info(tenant_id, event_id)`: Returns `(photo_count, drive_access_token)` of a published event (or `None`); the search route calls it through `run_in_threadpool`.
 - `search_event_faces(tenant_id, event_id, target_encoding, tolerance)`: Runs L2 `<->` similarity search scoped strictly to a published event under tenant RLS.
 - `get_event_file_meta(tenant_id, event_id, file_id)`: Confirms a `file_id` belongs to a published event before streaming/serving Drive images.
 - `vector_to_pg_literal` / `compute_confidence`: pgvector literal encoding and distance-to-confidence scoring shared by search.

@@ -6,6 +6,7 @@ Tenant isolation, authentication, and administration tests against a real dispos
 - `test_tenant_context.py`: `Host` resolution and the public tenant context.
 - `test_app_session.py`: Google challenge/nonce login, host-bound sessions and CSRF.
 - `test_runtime_role.py`: the startup guard (`app/db/runtime_role.py`) accepts the provisioned runtime role and refuses privileged ones (owner/superuser, `BYPASSRLS`, `CREATEROLE`, dangerous role memberships), using throwaway roles and databases.
+- `test_connection_pool.py`: pooled connections (`app/db/pool.py`) with `DB_POOL_MAX_SIZE=1`: context cleanup after rollback, SQL errors, open transactions and terminated backends; alternating tenants on one physical connection; closed-event and cross-tenant image/search requests stay `404` with a warm image cache; pool exhaustion answers `503` then recovers; concurrent requests never exceed the pool cap in `pg_stat_activity`.
 - `test_tenant_admin.py`: owner/admin access, cross-tenant isolation of events, branding and logos, invitations, provisioning CLI rules, runtime-role grants and the inventory of mutating HTTP routes.
 - `conftest.py`: ordering, plus the `REQUIRE_DB_TESTS=1` guard that turns any skipped database test into a failure so CI can never pass with this suite silently skipped.
 

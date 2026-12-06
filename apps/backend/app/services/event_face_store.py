@@ -103,6 +103,13 @@ class EventFaceStore:
                     (status, status, event_id),
                 )
 
+    def get_published_event_search_info(self, tenant_id: UUID, event_id: UUID) -> tuple[int, str | None] | None:
+        with tenant_session(settings.DATABASE_URL, tenant_id) as conn:
+            return conn.execute(
+                "SELECT photo_count, drive_access_token FROM events WHERE id = %s AND status = 'published'",
+                (event_id,),
+            ).fetchone()
+
     def search_event_faces(
         self,
         tenant_id: UUID,

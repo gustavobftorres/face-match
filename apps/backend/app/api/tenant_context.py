@@ -1,9 +1,9 @@
 import re
 
-import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.core.config import settings
+from app.db.pool import pooled_connection
 from app.db.session import tenant_session
 from app.services.branding import logo_token
 
@@ -52,7 +52,7 @@ def build_hub_url(request: Request) -> str:
 
 
 def tenant_id_for_host(host: str = Depends(canonical_host)):
-    with psycopg.connect(settings.DATABASE_URL) as connection:
+    with pooled_connection(settings.DATABASE_URL) as connection:
         row = connection.execute("SELECT public.lookup_tenant_hostname(%s)", (host,)).fetchone()
     tenant_id = row[0] if row else None
     if tenant_id is None:

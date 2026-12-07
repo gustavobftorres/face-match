@@ -1,5 +1,5 @@
 # Optional isolated evaluation runtime; production requirements are unchanged.
-opencv-python-headless>=4.10,<5
+opencv-python-headless>=5.1.0.95,<6
 onnxruntime>=1.32.0,<2
 numpy>=2,<3
 Pillow>=13.0.0,<14

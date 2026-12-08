@@ -28,7 +28,7 @@ services:
       - DATABASE_URL=${DATABASE_URL:-}
     depends_on:
       - redis
-    command: celery -A app.core.celery_app worker --loglevel=info
+    command: celery -A app.core.celery_app worker --loglevel=info --beat --schedule /tmp/facematch-celerybeat-schedule
 
 volumes:
   redis_data:

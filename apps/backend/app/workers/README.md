@@ -1,25 +1,14 @@
-# workers
+# Workers
 
-Celery task definitions for asynchronous Google Drive indexing and face encoding.
+Celery runs asynchronous Drive downloads and face encoding. PostgreSQL stores the import inventory, leases, file outcomes and staged vectors.
 
-## Architecture
-- `event_drive_tasks.py` — Multi-tenant `events.index_drive_file` task that downloads Drive images (public or OAuth), writes local `480px` JPEG thumbnails to `image_cache_service`, extracts 128-d face vectors, persists them into RLS-protected `public.event_faces` via `event_face_store`, and tracks deduplicated Redis completion counters (TTL `EVENT_INDEX_TTL`, retrying `RETRYABLE_STATUS_CODES`) (`event_processed:<event_id>` / `event_remaining:<event_id>`) before marking `events.index_status = 'ready'`.
+## Indexing flow
 
-## Data Flow (Multi-Tenant Event Drive Indexing)
+1. The authenticated Drive route commits a run and its deduplicated file inventory before returning.
+2. Celery Beat schedules `events.reconcile_drive_index` every five seconds. It reads bounded run identifiers from `list_drive_index_work()`, reserves due files inside their tenant session, and publishes identifier-only `events.index_drive_run_file` messages. It also removes superseded runs in bounded run batches.
+3. A worker claims the leased file, downloads the image and encodes faces outside the transaction, then verifies the lease and current run in the same transaction as the result. A reservation can be reclaimed after two minutes and a lost running attempt after 450 seconds. A file has four processing attempts, and transient failures schedule a durable retry.
+4. When every file reaches an outcome, a fully successful run replaces the live index and its metadata atomically. Failed files are available to the organizer for retry. Staged embeddings never populate the public image cache.
 
-```
-POST /api/v1/admin/events/{event_id}/drive (authenticated client)
-  -> Celery Queue: events.index_drive_file(tenant_id, event_id, file_id, ...)
-  -> drive_service.download_drive_file() [streaming with retries]
-  -> image_cache_service.cache_thumbnail_from_bytes()
-  -> get_face_encodings() [128-d face vectors]
-  -> event_face_store.save_event_face_encodings() [tenant_session + RLS]
-  -> Redis atomic counter -> marks events.index_status = 'ready'
-```
+`events.index_drive_file` accepts and discards any remaining legacy messages. Keep one Beat scheduler running for a deployment. `app/core/celery_app.py` enables late acknowledgements and requeues lost tasks. The 360-second soft time limit and 420-second hard time limit fit inside the running lease.
 
-## Config
-Controlled via `app/core/celery_app.py`:
-- `worker_max_tasks_per_child=50` — prevents memory growth on large events.
-- `worker_prefetch_multiplier=1` — prevents task pile-up in memory.
-- `task_acks_late=True` and `task_reject_on_worker_lost=True` — re-queues tasks on crash.
-- `task_soft_time_limit=360` / `task_time_limit=420` — enforces bounded execution per image.
+See the [backend runbook](../../README.md#drive-indexing-rollout) for deployment and recovery.

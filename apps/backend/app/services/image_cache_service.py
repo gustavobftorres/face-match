@@ -66,17 +66,6 @@ class ImageCacheService:
         os.replace(tmp_path, target)
         return target
 
-    def cache_thumbnail_from_bytes(self, file_id: str, raw_bytes: bytes, variant: str = "thumb") -> Path | None:
-        max_width = IMAGE_VARIANT_WIDTHS.get(variant)
-        if max_width is None or not raw_bytes:
-            return None
-        try:
-            resized = self.resize_to_jpeg(raw_bytes, max_width=max_width)
-            return self.save_variant_bytes(file_id, variant, resized)
-        except Exception as exc:
-            logger.warning(f"Failed to cache {variant} for {file_id}: {exc}")
-            return None
-
     async def _fetch_candidate_image(
         self,
         url: str,

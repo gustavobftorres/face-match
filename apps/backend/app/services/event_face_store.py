@@ -1,5 +1,5 @@
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import numpy as np
 
@@ -19,96 +19,12 @@ def compute_confidence(distance: float, tolerance: float) -> float:
 
 
 class EventFaceStore:
-    def reset_event_faces(self, tenant_id: UUID, event_id: UUID) -> None:
+    def is_published_event(self, tenant_id: UUID, event_id: UUID) -> bool:
         with tenant_session(settings.DATABASE_URL, tenant_id) as conn:
-            conn.execute(
-                "DELETE FROM event_faces WHERE tenant_id = %s AND event_id = %s",
-                (tenant_id, event_id),
+            return (
+                conn.execute("SELECT 1 FROM events WHERE id = %s AND status = 'published'", (event_id,)).fetchone()
+                is not None
             )
-            conn.execute(
-                "UPDATE events SET faces_count = 0, updated_at = now() WHERE id = %s",
-                (event_id,),
-            )
-
-    def save_event_face_encodings(
-        self,
-        tenant_id: UUID,
-        event_id: UUID,
-        file_id: str,
-        file_name: str,
-        encodings: list[np.ndarray],
-        download_url: str | None = None,
-        thumbnail_url: str | None = None,
-    ) -> int:
-        rows = [
-            (
-                uuid4(),
-                tenant_id,
-                event_id,
-                file_id,
-                file_name,
-                download_url,
-                thumbnail_url,
-                vector_to_pg_literal(encoding),
-            )
-            for encoding in encodings
-        ]
-        with tenant_session(settings.DATABASE_URL, tenant_id) as conn:
-            conn.execute(
-                "DELETE FROM event_faces WHERE tenant_id = %s AND event_id = %s AND file_id = %s",
-                (tenant_id, event_id, file_id),
-            )
-            if rows:
-                with conn.cursor() as cur:
-                    cur.executemany(
-                        """INSERT INTO event_faces
-                           (id, tenant_id, event_id, file_id, file_name, download_url, thumbnail_url, encoding)
-                           VALUES (%s, %s, %s, %s, %s, %s, %s, %s::vector)""",
-                        rows,
-                    )
-            conn.execute(
-                """UPDATE events
-                   SET faces_count = (SELECT count(*) FROM event_faces WHERE tenant_id = %s AND event_id = %s),
-                       updated_at = now()
-                   WHERE id = %s""",
-                (tenant_id, event_id, event_id),
-            )
-        return len(encodings)
-
-    def update_event_index_status(
-        self,
-        tenant_id: UUID,
-        event_id: UUID,
-        status: str,
-        photo_count: int | None = None,
-    ) -> None:
-        with tenant_session(settings.DATABASE_URL, tenant_id) as conn:
-            if photo_count is not None:
-                conn.execute(
-                    """UPDATE events
-                       SET index_status = %s,
-                           photo_count = %s,
-                           indexed_at = CASE WHEN %s = 'ready' THEN now() ELSE indexed_at END,
-                           updated_at = now()
-                       WHERE id = %s""",
-                    (status, photo_count, status, event_id),
-                )
-            else:
-                conn.execute(
-                    """UPDATE events
-                       SET index_status = %s,
-                           indexed_at = CASE WHEN %s = 'ready' THEN now() ELSE indexed_at END,
-                           updated_at = now()
-                       WHERE id = %s""",
-                    (status, status, event_id),
-                )
-
-    def get_published_event_search_info(self, tenant_id: UUID, event_id: UUID) -> tuple[int, str | None] | None:
-        with tenant_session(settings.DATABASE_URL, tenant_id) as conn:
-            return conn.execute(
-                "SELECT photo_count, drive_access_token FROM events WHERE id = %s AND status = 'published'",
-                (event_id,),
-            ).fetchone()
 
     def search_event_faces(
         self,
@@ -116,23 +32,30 @@ class EventFaceStore:
         event_id: UUID,
         target_encoding: np.ndarray,
         tolerance: float = 0.6,
-    ) -> list[dict[str, Any]]:
-        if tolerance < 0:
-            return []
+    ) -> tuple[int, str | None, list[dict[str, Any]]] | None:
         target_literal = vector_to_pg_literal(target_encoding)
         with tenant_session(settings.DATABASE_URL, tenant_id) as conn:
             rows = conn.execute(
-                """SELECT f.file_id, f.file_name, f.download_url, f.thumbnail_url, (f.encoding <-> %s::vector) AS distance
-                   FROM event_faces f
-                   JOIN events e ON e.tenant_id = f.tenant_id AND e.id = f.event_id
-                   WHERE f.event_id = %s
-                     AND e.status = 'published'
-                     AND (f.encoding <-> %s::vector) <= %s
-                   ORDER BY distance ASC""",
-                (target_literal, event_id, target_literal, float(tolerance)),
+                """SELECT e.photo_count, e.drive_access_token, match.*
+                   FROM events e
+                   LEFT JOIN LATERAL (
+                       SELECT f.file_id, f.file_name, f.download_url, f.thumbnail_url,
+                              (f.encoding <-> %s::vector) AS distance
+                       FROM event_faces f
+                       WHERE f.tenant_id = e.tenant_id AND f.event_id = e.id
+                         AND (f.encoding <-> %s::vector) <= %s
+                   ) match ON true
+                   WHERE e.id = %s AND e.status = 'published'
+                   ORDER BY match.distance""",
+                (target_literal, target_literal, float(tolerance), event_id),
             ).fetchall()
+        if not rows:
+            return None
+        total_photos, access_token = rows[0][:2]
         best_by_file: dict[str, dict[str, Any]] = {}
-        for file_id, file_name, download_url, thumbnail_url, distance in rows:
+        for _, _, file_id, file_name, download_url, thumbnail_url, distance in rows:
+            if file_id is None:
+                continue
             confidence = compute_confidence(float(distance), float(tolerance))
             if file_id not in best_by_file or confidence > best_by_file[file_id]["confidence"]:
                 best_by_file[file_id] = {
@@ -144,7 +67,7 @@ class EventFaceStore:
                 }
         results = list(best_by_file.values())
         results.sort(key=lambda item: item["confidence"], reverse=True)
-        return results
+        return total_photos, access_token, results
 
     def get_event_file_meta(
         self,

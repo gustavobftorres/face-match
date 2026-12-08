@@ -27,7 +27,7 @@ install-frontend:
 
 dev:
 	brew services start redis 2>/dev/null || true
-	cd $(BACKEND_DIR) && venv/bin/celery -A app.core.celery_app worker --loglevel=info -c 2 > /tmp/face-match-celery.log 2>&1 &
+	cd $(BACKEND_DIR) && venv/bin/celery -A app.core.celery_app worker --loglevel=info -c 2 --beat --schedule /tmp/facematch-celerybeat-schedule > /tmp/face-match-celery.log 2>&1 &
 	cd $(BACKEND_DIR) && venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 > /tmp/face-match-backend.log 2>&1 &
 	cd $(FRONTEND_DIR) && npm run dev
 

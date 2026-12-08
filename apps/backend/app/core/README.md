@@ -22,7 +22,7 @@ Pydantic `Settings` class loaded from repository-root and backend `.env` / `.env
 - `DRIVE_*` — centralized Google Drive endpoint templates.
 
 ### `celery_app.py`
-Creates and configures the shared `celery_app` instance, registering the background tasks in `app.workers.event_drive_tasks`.
+Creates and configures the shared `celery_app` instance, registering the background tasks in `app.workers.event_drive_tasks`. Celery Beat schedules Drive reconciliation every five seconds.
 
 A `worker_init` receiver (`refuse_unsafe_runtime_role`) runs `assert_safe_runtime_role(settings.DATABASE_URL)` once in the main worker process before the pool and consumer start; on any failure it logs the reason at `CRITICAL` and raises `SystemExit(1)`. `worker_init` is used because Celery's signal dispatcher swallows ordinary exceptions from receivers, and a failure in `worker_process_init` would only kill pool children (which the parent respawns) instead of stopping the worker.
 

@@ -161,7 +161,7 @@ def test_search_reads_the_event_off_the_event_loop(monkeypatch):
         calls.append(running_loop())
         return None
 
-    monkeypatch.setattr(public_events.event_face_store, "get_published_event_search_info", fake_event_read)
+    monkeypatch.setattr(public_events.event_face_store, "is_published_event", fake_event_read)
     app.dependency_overrides[tenant_id_for_host] = lambda: uuid4()
     try:
         response = TestClient(app).post(f"/api/v1/public/events/{uuid4()}/search", json={"target_face": "eA=="})

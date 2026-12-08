@@ -10,25 +10,21 @@ Extracts folder IDs from Google Drive URLs or bare IDs, lists images via OAuth D
 
 ### `ai_service.py`
 Handles image decoding and face recognition using `face_recognition` and `dlib`.
-- `get_face_encodings(image_content: bytes) -> list`: Extracts 128-d face encodings.
+- `encode_image_faces` extracts 128-dimensional embeddings and raises decoding or detector errors so a worker can distinguish failure from a valid no-face result.
+- `get_face_encodings` preserves the public selfie search behavior by mapping those errors to an empty result.
 
 ### `password_service.py`
 Stdlib `scrypt` password hashing (`hash_password`) and constant-time verification (`verify_password`) for client control panel email/password login.
 
 ### `event_face_store.py`
-Tenant-scoped (`tenant_session` + PostgreSQL RLS) `pgvector` repository for `public.event_faces` and `public.events` indexing metadata:
-- `reset_event_faces(tenant_id, event_id)`: Clears indexed embeddings before re-indexing an event.
-- `save_event_face_encodings(...)`: Idempotently stores 128-d vectors per `(tenant_id, event_id, file_id)` and keeps `events.faces_count` synchronized.
-- `update_event_index_status(...)`: Updates `events.index_status`, `photo_count`, and `indexed_at`.
-- `get_published_event_search_info(tenant_id, event_id)`: Returns `(photo_count, drive_access_token)` of a published event (or `None`); the search route calls it through `run_in_threadpool`.
-- `search_event_faces(tenant_id, event_id, target_encoding, tolerance)`: Runs L2 `<->` similarity search scoped strictly to a published event under tenant RLS.
-- `get_event_file_meta(tenant_id, event_id, file_id)`: Confirms a `file_id` belongs to a published event before streaming/serving Drive images.
-- `vector_to_pg_literal` / `compute_confidence`: pgvector literal encoding and distance-to-confidence scoring shared by search.
+Reads tenant-scoped published events and matches from `event_faces`. The search query returns its matches, photo count and Drive credential from the same statement snapshot. `get_event_file_meta` verifies that a file is in the currently served published event before the image route accesses the cache or Google Drive. The store also defines the pgvector literal conversion and match confidence.
+
+### `drive_index_store.py`
+Persists each import and its deduplicated files. Handles leased work, staged embeddings, per-file outcomes, retries, and atomic promotion to `event_faces`. Operations that change a current run, reservation or result take the event row lock and use tenant-scoped sessions.
 
 ### `image_cache_service.py`
 Disk-backed async thumbnail cache and connection-pooled Drive image fetcher:
 - `get_or_fetch_variant`: Serves `thumb` (`480px`) or `preview` (`1080px`) JPEG variants from disk (`THUMBNAIL_CACHE_DIR`) or fetches/resizes atomically on cache miss with per-file in-flight locks.
-- `cache_thumbnail_from_bytes`: Generates and persists local `thumb` JPEG files directly during Celery event Drive indexing.
 - `prewarm_variants`: Concurrently warms cached thumbnails for matched search results in background tasks.
 
 ### `branding.py`

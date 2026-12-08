@@ -42,6 +42,13 @@ celery_app = Celery(
     include=["app.workers.event_drive_tasks"],
 )
 celery_app.conf.update(
+    beat_schedule={
+        "reconcile-event-drive-indexes": {
+            "task": "events.reconcile_drive_index",
+            "schedule": 5.0,
+            "options": {"expires": 30},
+        }
+    },
     task_serializer="json",
     accept_content=["json"],
     result_serializer="json",

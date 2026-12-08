@@ -10,5 +10,6 @@ Ordered, forward-only SQL migrations applied by `python -m app.db.migrate` with 
 | `004_event_gallery.sql` | Legacy `gallery_*` tables (retired routes, kept for data history) under tenant RLS. |
 | `005_tenant_admin.sql` | Event `description`/`updated_at` (backfilled from `created_at`), branding `palette` and bounded `logo_png`, `tenant_invitations` and `claim_tenant_invitations(uuid, uuid)` for verified-email owner invites. |
 | `006_client_hub_and_pgvector_events.sql` | `pgvector` (or `lakebase_vector`) extension, password auth columns and `idx_users_email_lower`, branding `theme_key`/`tagline`/`instagram_url`, Drive/indexing columns on `events`, `event_faces vector(128)` and `list_public_hub_clients()`. |
+| `007_drive_index_runs.sql` | FORCE RLS import runs, file inventory and staged vectors, plus bounded work discovery through `list_drive_index_work()`. Existing live vectors remain in `event_faces`. |
 
 CI (`scripts/ci/check_migrations.py`) applies every file to an empty database twice, runs `provision_context` twice, and fails if a tenant table reachable by the runtime role lacks FORCE ROW LEVEL SECURITY.

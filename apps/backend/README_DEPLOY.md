@@ -32,6 +32,6 @@ Click **Add Environment Variable** and add these (match what you have in your lo
 
 ## 5. Deploy!
 Click **Create Web Service**. 
-Render will read the `Dockerfile`, install the C++ libraries for `dlib`, start Redis and the Celery worker, and boot the FastAPI app.
+Render will read the `Dockerfile`, install the C++ libraries for `dlib`, start Redis, the Celery worker and its Beat scheduler, and boot the FastAPI app. For the migration, cutover and rollback sequence, see the [Drive indexing rollout](README.md#drive-indexing-rollout).
 
 Once the logs say "Application startup complete", copy the URL that Render gives you (e.g., `https://face-recon-drive-api.onrender.com`) and update your frontend's `NEXT_PUBLIC_API_URL` to point to it!

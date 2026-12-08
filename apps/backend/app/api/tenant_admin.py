@@ -4,7 +4,6 @@ from contextlib import contextmanager
 from uuid import UUID, uuid4
 
 import psycopg
-import redis.asyncio as redis
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -19,11 +18,11 @@ from app.api.app_session import authenticated, require_csrf
 from app.api.tenant_context import tenant_id_for_host
 from app.core.config import settings
 from app.db.session import tenant_session
+from app.services import drive_index_store
 from app.services.brand_palette import CUSTOM_PALETTE, InvalidColors, normalize_colors, suggest_palette
 from app.services.branding import MAX_LOGO_UPLOAD_BYTES, PALETTES, InvalidLogo, logo_token, process_logo
+from app.services.drive_index_store import RUN_SUMMARY, RunKey
 from app.services.drive_service import extract_folder_id, list_drive_files, list_public_drive_folder
-from app.services.event_face_store import event_face_store
-from app.workers.event_drive_tasks import EVENT_INDEX_TTL, index_event_drive_file
 
 
 class SafeValidationRoute(APIRoute):
@@ -60,6 +59,7 @@ EVENT_KEYS = (
     "created_at",
     "updated_at",
 )
+EVENT_WITH_RUN = f"{EVENT_COLUMNS}, {RUN_SUMMARY}"
 NO_STORE = {"Cache-Control": "private, no-store"}
 
 
@@ -77,7 +77,7 @@ def admin_session(auth):
 
 
 def event_json(row):
-    data = dict(zip(EVENT_KEYS, row, strict=True))
+    data = dict(zip((*EVENT_KEYS, "drive_index_run"), row, strict=True))
     data["id"] = str(data["id"])
     data["indexed_at"] = data["indexed_at"].isoformat() if data["indexed_at"] else None
     data["created_at"], data["updated_at"] = data["created_at"].isoformat(), data["updated_at"].isoformat()
@@ -142,7 +142,7 @@ def access(response: Response, auth=Depends(authenticated)):
 @router.get("/events")
 def list_events(response: Response, auth=Depends(authenticated)):
     with admin_session(auth) as (conn, _tid, _role):
-        rows = conn.execute(f"SELECT {EVENT_COLUMNS} FROM events ORDER BY created_at DESC, id DESC").fetchall()
+        rows = conn.execute(f"SELECT {EVENT_WITH_RUN} FROM events ORDER BY created_at DESC, id DESC").fetchall()
     response.headers.update(NO_STORE)
     return {"events": [event_json(row) for row in rows]}
 
@@ -150,7 +150,7 @@ def list_events(response: Response, auth=Depends(authenticated)):
 @router.get("/events/{event_id}")
 def get_event(event_id: UUID, response: Response, auth=Depends(authenticated)):
     with admin_session(auth) as (conn, _tid, _role):
-        row = conn.execute(f"SELECT {EVENT_COLUMNS} FROM events WHERE id = %s", (event_id,)).fetchone()
+        row = conn.execute(f"SELECT {EVENT_WITH_RUN} FROM events WHERE id = %s", (event_id,)).fetchone()
     if not row:
         raise HTTPException(404, "Not found")
     response.headers.update(NO_STORE)
@@ -163,7 +163,7 @@ def create_event(body: EventCreate, request: Request, response: Response, auth=D
     try:
         with admin_session(auth) as (conn, tid, _role):
             row = conn.execute(
-                f"INSERT INTO events (id, tenant_id, name, slug, description) VALUES (%s, %s, %s, %s, %s) RETURNING {EVENT_COLUMNS}",
+                f"INSERT INTO events (id, tenant_id, name, slug, description) VALUES (%s, %s, %s, %s, %s) RETURNING {EVENT_WITH_RUN}",
                 (uuid4(), tid, body.name, body.slug, body.description),
             ).fetchone()
     except psycopg.errors.UniqueViolation:
@@ -186,7 +186,7 @@ def update_event(event_id: UUID, body: EventUpdate, request: Request, response: 
     try:
         with admin_session(auth) as (conn, _tid, _role):
             row = conn.execute(
-                f"UPDATE events SET {assignments}, updated_at = now() WHERE id = %s RETURNING {EVENT_COLUMNS}",
+                f"UPDATE events SET {assignments}, updated_at = now() WHERE id = %s RETURNING {EVENT_WITH_RUN}",
                 (*changes.values(), event_id),
             ).fetchone()
     except psycopg.errors.UniqueViolation:
@@ -207,41 +207,18 @@ def delete_event(event_id: UUID, request: Request, response: Response, auth=Depe
     response.headers.update(NO_STORE)
 
 
-def require_admin_event(auth, event_id: UUID) -> UUID:
-    with admin_session(auth) as (conn, tid, _role):
-        exists = conn.execute("SELECT 1 FROM events WHERE id = %s", (event_id,)).fetchone()
-        if not exists:
-            raise HTTPException(404, "Not found")
-    return tid
-
-
-def mark_event_indexing(auth, event_id: UUID, folder_id: str, access_token: str | None, photo_count: int):
+def require_admin_event(auth, event_id: UUID) -> None:
     with admin_session(auth) as (conn, _tid, _role):
-        return conn.execute(
-            f"""UPDATE events
-                SET drive_folder_id = %s,
-                    drive_access_token = %s,
-                    photo_count = %s,
-                    faces_count = 0,
-                    index_status = 'indexing',
-                    updated_at = now()
-                WHERE id = %s
-                RETURNING {EVENT_COLUMNS}""",
-            (folder_id, access_token, photo_count, event_id),
-        ).fetchone()
+        if not conn.execute("SELECT 1 FROM events WHERE id = %s", (event_id,)).fetchone():
+            raise HTTPException(404, "Not found")
 
 
-def enqueue_event_files(tid: UUID, event_id: UUID, files: list[dict], access_token: str | None) -> None:
-    for file in files:
-        index_event_drive_file.delay(
-            tenant_id=str(tid),
-            event_id=str(event_id),
-            file_id=file["id"],
-            file_name=file.get("name", ""),
-            access_token=access_token,
-            download_url=file.get("webContentLink"),
-            thumbnail_url=file.get("thumbnailLink"),
-        )
+def accept_drive_run(auth, event_id: UUID, folder_id: str, access_token: str | None, files: list[dict]):
+    with admin_session(auth) as (conn, tid, _role):
+        if not drive_index_store.lock_event(conn, tid, event_id):
+            raise HTTPException(404, "Not found")
+        drive_index_store.start_run(conn, tid, event_id, folder_id, access_token, files)
+        return conn.execute(f"SELECT {EVENT_WITH_RUN} FROM events WHERE id = %s", (event_id,)).fetchone()
 
 
 @router.post("/events/{event_id}/drive")
@@ -253,7 +230,7 @@ async def index_event_drive(
     auth=Depends(authenticated),
 ):
     require_csrf(request, auth)
-    tid = await run_in_threadpool(require_admin_event, auth, event_id)
+    await run_in_threadpool(require_admin_event, auth, event_id)
 
     try:
         folder_id = extract_folder_id(body.drive_link)
@@ -275,35 +252,60 @@ async def index_event_drive(
     except DriveHttpError as exc:
         raise HTTPException(exc.status_code, f"Google Drive error: {exc.reason}") from exc
 
-    row = await run_in_threadpool(mark_event_indexing, auth, event_id, folder_id, access_token, len(files))
-    if not row:
-        raise HTTPException(404, "Not found")
-
-    await run_in_threadpool(event_face_store.reset_event_faces, tid, event_id)
-
-    redis_client = redis.from_url(settings.REDIS_URL, decode_responses=True)
-    try:
-        event_key = str(event_id)
-        await redis_client.delete(f"event_processed:{event_key}")
-        await redis_client.set(f"event_remaining:{event_key}", len(files), ex=EVENT_INDEX_TTL)
-    finally:
-        await redis_client.aclose()
-
-    await run_in_threadpool(enqueue_event_files, tid, event_id, files, access_token)
+    distinct_files = list({file["id"]: file for file in files}.values())
+    row = await run_in_threadpool(accept_drive_run, auth, event_id, folder_id, access_token, distinct_files)
 
     response.headers.update(NO_STORE)
     return {
         "event": event_json(row),
-        "total_files": len(files),
-        "message": f"Indexação iniciada para {len(files)} foto(s) do Google Drive.",
+        "total_files": len(distinct_files),
+        "message": f"Indexação iniciada para {len(distinct_files)} foto(s) do Google Drive.",
     }
+
+
+class DriveRetryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    access_token: str | None = Field(default=None, max_length=4096)
+
+
+@router.get("/events/{event_id}/drive/{run_id}/failures")
+def get_drive_failures(event_id: UUID, run_id: UUID, response: Response, auth=Depends(authenticated)):
+    with admin_session(auth) as (conn, tid, _role):
+        files = drive_index_store.failed_files(conn, RunKey(tid, event_id, run_id))
+    if files is None:
+        raise HTTPException(404, "Not found")
+    response.headers.update(NO_STORE)
+    return {"files": files}
+
+
+@router.post("/events/{event_id}/drive/{run_id}/retry")
+def retry_drive_run(
+    event_id: UUID,
+    run_id: UUID,
+    body: DriveRetryRequest,
+    request: Request,
+    response: Response,
+    auth=Depends(authenticated),
+):
+    require_csrf(request, auth)
+    with admin_session(auth) as (conn, tid, _role):
+        if not drive_index_store.lock_event(conn, tid, event_id):
+            raise HTTPException(404, "Not found")
+        if not drive_index_store.retry_run(
+            conn, RunKey(tid, event_id, run_id), (body.access_token or "").strip() or None
+        ):
+            raise HTTPException(409, "Import is no longer current or has no completed failures to retry")
+        row = conn.execute(f"SELECT {EVENT_WITH_RUN} FROM events WHERE id = %s", (event_id,)).fetchone()
+    response.headers.update(NO_STORE)
+    return event_json(row)
 
 
 def transition(event_id: UUID, target: str, allowed_from: tuple, request: Request, response: Response, auth):
     require_csrf(request, auth)
     with admin_session(auth) as (conn, _tid, _role):
         row = conn.execute(
-            f"UPDATE events SET status = %s, updated_at = now() WHERE id = %s AND status = ANY(%s) RETURNING {EVENT_COLUMNS}",
+            f"UPDATE events SET status = %s, updated_at = now() WHERE id = %s AND status = ANY(%s) RETURNING {EVENT_WITH_RUN}",
             (target, event_id, list(allowed_from)),
         ).fetchone()
         if not row and not conn.execute("SELECT 1 FROM events WHERE id = %s", (event_id,)).fetchone():

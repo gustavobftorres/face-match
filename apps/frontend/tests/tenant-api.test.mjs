@@ -115,3 +115,21 @@ test('hub, public event search, password login, and dev fm_csrf cookie work clea
     '/api/v1/public/events/ev-1/images/file-9?size=preview&download=true'
   );
 });
+
+test('Drive failure details and retries are scoped to the event and current run', async () => {
+  globalThis.document = { cookie: 'fm_csrf=drive-csrf' };
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push([url, options]);
+    return { ok: true, status: 200, json: async () => ({ files: [] }) };
+  };
+  assert.deepEqual(await api.listDriveIndexFailures('event/id', 'run/id'), { files: [] });
+  await api.retryAdminDriveRun('event/id', 'run/id', 'fresh-drive-token');
+  const [[failureUrl, failures], [retryUrl, retry]] = calls;
+  assert.equal(failureUrl, '/api/v1/admin/events/event%2Fid/drive/run%2Fid/failures');
+  assert.equal(failures.credentials, 'same-origin');
+  assert.equal(retryUrl, '/api/v1/admin/events/event%2Fid/drive/run%2Fid/retry');
+  assert.equal(retry.method, 'POST');
+  assert.equal(retry.headers['X-CSRF-Token'], 'drive-csrf');
+  assert.deepEqual(JSON.parse(retry.body), { access_token: 'fresh-drive-token' });
+});

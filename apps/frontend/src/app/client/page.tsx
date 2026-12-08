@@ -12,7 +12,7 @@ import {
   searchPublicEventFaces,
   Tenant,
 } from "@/lib/tenant-api";
-import { resizeImageForUpload } from "@/lib/api";
+import { resizeImageForUpload } from "@/lib/image-upload";
 import { FaceSearchMatch, SearchResponse } from "@/lib/types";
 import { inferClientSlugFromHost } from "@/lib/host";
 import { resolveEventSelection } from "@/lib/event-selection";

@@ -6,7 +6,8 @@ Core frontend utilities, host-routing helpers, shared TypeScript contracts, anim
 ## Internal Architecture
 - `host.ts`: Determines whether the current browser `hostname` belongs to the Face Match Business Hub (`isHubHostname`) or a client subdomain, and dynamically builds the Hub return URL (`resolveHubUrl`).
 - `tenant-api.ts`: Same-origin API client for the Business Hub (`getHubClients`), public tenant event galleries (`getTenant`, `listPublicEvents`, `getPublicEvent`, `searchPublicEventFaces`, `getPublicEventImageUrl`), dual client auth (`loginWithPassword`, `createChallenge`, `loginWithGoogle`, `logout`), and authenticated organizer management (`listAdminEvents`, `createAdminEvent`, `updateAdminEvent`, `deleteAdminEvent`, `setAdminEventStatus`, `indexAdminEventDrive`, `getAdminBranding`, `updateAdminBranding`, `uploadAdminLogo`, `deleteAdminLogo`). Reads CSRF tokens from `__Host-fm_csrf` (HTTPS prod) or `fm_csrf` (local HTTP dev).
-- `api.ts`: Selfie encoding (`fileToBase64`, `resizeImageForUpload`) and the optional Google Drive OAuth URL/code exchange (`fetchAuthUrl`, `exchangeCode`, via `VITE_API_URL`).
+- `api.ts`: Optional Google Drive OAuth URL and code exchange via `VITE_API_URL`, used by the panel and callback chunks.
+- `image-upload.ts`: Selfie encoding and resizing for the public event page.
 - `types.ts`: Search result shapes (`FaceSearchMatch`, `SearchResponse`) and Drive OAuth `AuthState`.
 - `animations.ts` & `utils.ts`: Framer Motion springs/variants and Tailwind class merging helper.
 - `brand-colors.ts`: Pure color helpers for tenant palettes (`BRAND_COLOR_KEYS`, hex validation, WCAG `contrastRatio`, `brandContrastIssues`, `mixColors`, `withAlpha`, `darken`, `deriveMotifPalette`). Covered by `tests/brand-colors.test.mjs`.

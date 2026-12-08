@@ -1,6 +1,5 @@
 import React, { useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { motion, useReducedMotion } from "framer-motion";
 import { Instagram, Lock } from "lucide-react";
 import { Tenant } from "@/lib/tenant-api";
 import { inferClientSlugFromHost, rememberCanvasColor, resolveHubUrl } from "@/lib/host";
@@ -15,7 +14,6 @@ interface ClientShellProps {
 }
 
 export function ClientShell({ tenant, theme, children }: ClientShellProps) {
-  const prefersReducedMotion = useReducedMotion();
   const location = useLocation();
   const isPanel = location.pathname.startsWith("/painel") || location.pathname.startsWith("/manage");
   const hubUrl = tenant?.hub_url || resolveHubUrl();
@@ -28,12 +26,9 @@ export function ClientShell({ tenant, theme, children }: ClientShellProps) {
   }, [tenant, theme.canvasBg]);
 
   return (
-    <motion.div
-      initial={prefersReducedMotion ? false : { opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+    <div
       className="min-h-[100dvh] flex flex-col"
-      style={{ backgroundColor: theme.canvasBg, color: theme.ink }}
+      style={{ backgroundColor: tenant ? theme.canvasBg : undefined, color: theme.ink }}
     >
       <header
         className="sticky top-0 z-40 h-16 border-b backdrop-blur-md"
@@ -109,6 +104,6 @@ export function ClientShell({ tenant, theme, children }: ClientShellProps) {
       <footer className="mt-14 sm:mt-20">
         <ClientFooterBand theme={theme} />
       </footer>
-    </motion.div>
+    </div>
   );
 }

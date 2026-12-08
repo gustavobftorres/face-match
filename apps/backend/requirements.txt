@@ -12,6 +12,6 @@ httpx>=0.26.0
 python-socketio>=5.11.0
 requests>=2.34.2
 dlib>=19.24.2
-pydantic-settings>=2.0.0
+pydantic-settings>=2.16.4
 setuptools>=69.0.0
 psycopg[binary,pool]>=3.3.9,<4

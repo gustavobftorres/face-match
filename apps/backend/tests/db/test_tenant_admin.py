@@ -2,8 +2,9 @@ import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from io import BytesIO
-from threading import Event
+from threading import Barrier, Event
 from time import monotonic, sleep
 from uuid import UUID, uuid4
 
@@ -1033,7 +1034,7 @@ def test_overlap_duplicate_delivery_and_gallery_switch(world, monkeypatch, tmp_p
     assert hub_album()["photo_count"] == 1
 
     promotion_written, allow_commit = Event(), Event()
-    finalize = drive_index_store.finalize_if_complete
+    finalize = drive_index_store.finalize_run
 
     def pause_before_commit(conn, key, run):
         finalize(conn, key, run)
@@ -1041,7 +1042,7 @@ def test_overlap_duplicate_delivery_and_gallery_switch(world, monkeypatch, tmp_p
         assert allow_commit.wait(timeout=10)
 
     with monkeypatch.context() as patch, ThreadPoolExecutor(1) as threads:
-        patch.setattr(drive_index_store, "finalize_if_complete", pause_before_commit)
+        patch.setattr(drive_index_store, "finalize_run", pause_before_commit)
         promotion = threads.submit(drive_index_store.complete_file, current, file, token, encodings=[face, face])
         try:
             assert promotion_written.wait(timeout=10)
@@ -1070,6 +1071,46 @@ def test_overlap_duplicate_delivery_and_gallery_switch(world, monkeypatch, tmp_p
         "no_face": 1,
         "failed": 0,
     }
+
+
+def test_distinct_drive_files_claim_in_parallel_and_keep_exact_totals(world, monkeypatch):
+    owner, path, key = import_album(world, monkeypatch, ["faces", "no-face"])
+    reservations = dict(drive_index_store.reserve_files(key))
+    both_claimed = Barrier(2)
+
+    @contextmanager
+    def hold_claim_open(database_url, tenant_id):
+        with tenant_session(database_url, tenant_id) as conn:
+            yield conn
+            both_claimed.wait(timeout=10)
+
+    with monkeypatch.context() as patch, ThreadPoolExecutor(2) as workers:
+        patch.setattr(drive_index_store, "tenant_session", hold_claim_open)
+        claims = [
+            workers.submit(drive_index_store.claim_file, key, file, token) for file, token in reservations.items()
+        ]
+        assert [claim.result() for claim in claims] == [(None, 1), (None, 1)]
+
+    assert drive_index_store.claim_file(key, "faces", reservations["faces"]) is None
+
+    with ThreadPoolExecutor(2) as workers:
+        with_faces = workers.submit(
+            drive_index_store.complete_file, key, "faces", reservations["faces"], encodings=[np.zeros(128)] * 3
+        )
+        no_face = workers.submit(drive_index_store.complete_file, key, "no-face", reservations["no-face"])
+        with_faces.result()
+        no_face.result()
+    drive_index_store.complete_file(key, "faces", reservations["faces"], encodings=[np.zeros(128)] * 5)
+
+    event = owner.get(V1 + path).json()
+    assert (event["photo_count"], event["faces_count"], event["index_status"]) == (2, 3, "ready")
+    run = event["drive_index_run"]
+    assert (run["with_face"], run["no_face"], run["failed"], run["remaining"]) == (1, 1, 0, 0)
+    with tenant_session(RUNTIME, key.tenant_id) as conn:
+        assert conn.execute(
+            "SELECT file_id, count(*) FROM event_faces WHERE event_id = %s GROUP BY file_id",
+            (key.event_id,),
+        ).fetchall() == [("faces", 3)]
 
 
 def test_retry_failed_private_file_reuses_successes_and_keeps_event_closed(world, monkeypatch):

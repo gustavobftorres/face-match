@@ -32,9 +32,9 @@ High-performance, concurrent backend service for scanning Google Drive folders a
    redis-server
    ```
 
-4. **Start the Celery worker:**
+4. **Start the Celery worker and Beat scheduler:**
    ```bash
-   celery -A app.core.celery_app worker --loglevel=info
+   celery -A app.core.celery_app worker --loglevel=info --beat --schedule /tmp/facematch-celerybeat-schedule
    ```
 
 5. **Start the API server:**
@@ -49,7 +49,7 @@ chmod +x start.sh
 ./start.sh
 ```
 > [!NOTE]  
-> The worker and API must both be running for scans to progress.
+> The API accepts Drive imports. A worker and one Beat scheduler must be running for the imports to progress.
 
 ## Local Development (Docker)
 
@@ -76,3 +76,12 @@ This backend requires system-level C++ libraries (`cmake`, `libopenblas-dev`) fo
   manifest safety rules, and output artifacts.
 - Module-specific documentation can be found in `README.md` files inside
   `app/core`, `app/services`, and `app/workers`.
+
+
+## Drive indexing rollout
+
+1. Pause legacy Drive submissions before switching versions. Let active legacy imports finish where possible, and record any interrupted imports for re-submission. Their earlier reset may already have removed some of their vectors.
+2. Stop legacy workers. Apply migrations and rerun `provision_context` using the migration-owner URL. Deploy the run-aware API and workers together.
+3. Run one Celery Beat scheduler. `make dev`, Compose and the single-container `start.sh` enable it by default. On additional containers set `CELERY_BEAT_ENABLED=false`, or run a single dedicated `celery -A app.core.celery_app beat` process with the same broker. The standalone `start_worker.sh` accepts `--beat --schedule /tmp/facematch-celerybeat-schedule` to run both in one instance.
+4. Check an existing published album before and during a replacement import. Confirm search and matched-image delivery work, progress reaches the expected counts, and a successful run switches the served gallery. The scheduler rediscovers work after the broker or workers restart. A failed private Drive file may require reconnecting Google Drive before using the panel's retry control.
+5. During a rollback, keep Drive submissions paused and retain the additive schema and last committed gallery. Resume submissions once the run-aware stack is restored.

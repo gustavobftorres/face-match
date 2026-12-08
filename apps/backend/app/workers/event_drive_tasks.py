@@ -1,78 +1,76 @@
 import logging
+from datetime import timedelta
 from uuid import UUID
 
 import httpx
-import redis
-from celery import Task
-from celery.exceptions import Retry
+from billiard.exceptions import SoftTimeLimitExceeded
+from kombu.exceptions import OperationalError
 
 from app.core.celery_app import celery_app
-from app.core.config import settings
-from app.services.ai_service import get_face_encodings
+from app.services import drive_index_store
+from app.services.ai_service import encode_image_faces
+from app.services.drive_index_store import MAX_ATTEMPTS, RunKey
 from app.services.drive_service import download_drive_file
-from app.services.event_face_store import event_face_store
-from app.services.image_cache_service import image_cache_service
 
 logger = logging.getLogger(__name__)
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
-EVENT_INDEX_TTL = 86400
-redis_event_client = redis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
 
 
-def _finalize_event_file(tenant_id: UUID, event_id: UUID, file_id: str) -> None:
-    event_key = str(event_id)
-    processed_key = f"event_processed:{event_key}"
-    counter_key = f"event_remaining:{event_key}"
-    added = redis_event_client.sadd(processed_key, file_id)
-    redis_event_client.expire(processed_key, EVENT_INDEX_TTL)
-    if added == 1:
-        remaining = redis_event_client.decr(counter_key)
-        if remaining <= 0:
-            event_face_store.update_event_index_status(tenant_id, event_id, "ready")
-            logger.info("Event Drive indexing complete for event %s", event_key)
+@celery_app.task(name="events.index_drive_file", ignore_result=True)
+def discard_legacy_drive_task(**_kwargs):
+    logger.info("Discarded a legacy Drive indexing task")
 
 
-@celery_app.task(bind=True, name="events.index_drive_file", max_retries=3)
-def index_event_drive_file(
-    self: Task,
-    tenant_id: str,
-    event_id: str,
-    file_id: str,
-    file_name: str,
-    access_token: str | None = None,
-    download_url: str | None = None,
-    thumbnail_url: str | None = None,
-):
-    tid = UUID(tenant_id)
-    eid = UUID(event_id)
+@celery_app.task(name="events.reconcile_drive_index", ignore_result=True)
+def reconcile_drive_index():
+    for key, superseded in drive_index_store.list_work():
+        if superseded:
+            drive_index_store.discard_superseded(key)
+            continue
+        for file_id, lease_token in drive_index_store.reserve_files(key):
+            try:
+                index_event_drive_file.apply_async(
+                    args=(*map(str, key.params), file_id, str(lease_token)), retry=False, ignore_result=True
+                )
+            except OperationalError:
+                logger.warning("Could not dispatch Drive run %s; reservations will expire", key.run_id)
+                return
+
+
+@celery_app.task(name="events.index_drive_run_file", ignore_result=True)
+def index_event_drive_file(tenant_id: str, event_id: str, run_id: str, file_id: str, lease: str):
+    key = RunKey(UUID(tenant_id), UUID(event_id), UUID(run_id))
+    lease_token = UUID(lease)
+    claim = drive_index_store.claim_file(key, file_id, lease_token)
+    if claim is None:
+        return
+    access_token, attempts = claim
+    encodings = ()
+    error_code, retry_seconds = None, 0
     try:
         image_content = download_drive_file(file_id, access_token)
-        image_cache_service.cache_thumbnail_from_bytes(file_id, image_content, variant="thumb")
-        encodings = get_face_encodings(image_content)
-        event_face_store.save_event_face_encodings(
-            tenant_id=tid,
-            event_id=eid,
-            file_id=file_id,
-            file_name=file_name,
-            encodings=encodings,
-            download_url=download_url,
-            thumbnail_url=thumbnail_url,
-        )
-        _finalize_event_file(tid, eid, file_id)
     except httpx.HTTPStatusError as exc:
-        status_code = exc.response.status_code
-        if status_code in RETRYABLE_STATUS_CODES and self.request.retries < self.max_retries:
-            countdown = 15 * (2**self.request.retries) if status_code == 429 else 2**self.request.retries
-            raise self.retry(exc=exc, countdown=countdown) from exc
-        logger.error("HTTP %s indexing file %s in event %s: %s", status_code, file_id, event_id, exc)
-        _finalize_event_file(tid, eid, file_id)
-    except httpx.TransportError as exc:
-        if self.request.retries < self.max_retries:
-            raise self.retry(exc=exc, countdown=2**self.request.retries) from exc
-        logger.error("Transport error indexing file %s in event %s: %s", file_id, event_id, exc)
-        _finalize_event_file(tid, eid, file_id)
-    except Retry:
-        raise
-    except Exception as exc:
-        logger.error("Error indexing file %s in event %s: %s", file_id, event_id, exc)
-        _finalize_event_file(tid, eid, file_id)
+        status = exc.response.status_code
+        error_code = {401: "drive_reconnect", 403: "drive_access_denied", 404: "drive_file_missing"}.get(
+            status, "drive_download_failed"
+        )
+        if status in RETRYABLE_STATUS_CODES:
+            retry_seconds = (15 if status == 429 else 1) * 2 ** (attempts - 1)
+    except (httpx.TransportError, SoftTimeLimitExceeded):
+        error_code, retry_seconds = "drive_download_failed", 2 ** (attempts - 1)
+    except Exception:
+        error_code = "drive_download_failed"
+    else:
+        try:
+            encodings = encode_image_faces(image_content)
+        except SoftTimeLimitExceeded:
+            error_code, retry_seconds = "processing_timeout", 2 ** (attempts - 1)
+        except Exception:
+            error_code = "face_processing_failed"
+
+    if error_code:
+        logger.info("Drive file %s in run %s attempt %d ended with %s", file_id, run_id, attempts, error_code)
+    retry_delay = timedelta(seconds=retry_seconds) if retry_seconds and attempts < MAX_ATTEMPTS else None
+    drive_index_store.complete_file(
+        key, file_id, lease_token, encodings=encodings, error_code=error_code, retry_delay=retry_delay
+    )

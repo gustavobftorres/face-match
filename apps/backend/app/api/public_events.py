@@ -86,10 +86,8 @@ async def search_public_event_faces(
     background_tasks: BackgroundTasks,
     tid: UUID = Depends(tenant_id_for_host),
 ):
-    event_row = await run_in_threadpool(event_face_store.get_published_event_search_info, tid, event_id)
-    if not event_row:
+    if not await run_in_threadpool(event_face_store.is_published_event, tid, event_id):
         raise HTTPException(404, "Event not found")
-    total_photos, event_access_token = event_row
 
     start_time = time.time()
     try:
@@ -102,13 +100,16 @@ async def search_public_event_faces(
     if not target_encodings:
         raise HTTPException(400, "No face detected in reference photo")
 
-    matches = await run_in_threadpool(
+    search = await run_in_threadpool(
         event_face_store.search_event_faces,
         tid,
         event_id,
         target_encodings[0],
         request.tolerance,
     )
+    if search is None:
+        raise HTTPException(404, "Event not found")
+    total_photos, event_access_token, matches = search
     elapsed_ms = int((time.time() - start_time) * 1000)
 
     if settings.PREWARM_THUMBNAILS_ON_SEARCH and matches:

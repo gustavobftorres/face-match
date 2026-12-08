@@ -84,6 +84,9 @@ def test_lookup_backfill_triggers_and_default_privileges():
         assert not conn.execute(
             "SELECT has_function_privilege(%s, 'public.gallery_pending_jobs()', 'EXECUTE')", (role,)
         ).fetchone()[0]
+        assert not conn.execute(
+            "SELECT has_function_privilege(%s, 'public.list_drive_index_work()', 'EXECUTE')", (role,)
+        ).fetchone()[0]
         conn.execute(
             sql.SQL("ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE SELECT ON TABLES FROM {}").format(
                 sql.Identifier(inherited_role)

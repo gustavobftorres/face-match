@@ -63,18 +63,6 @@ def published_file(tmp_path, monkeypatch):
     app.dependency_overrides.clear()
 
 
-def test_cache_thumbnail_from_bytes_resizes_and_persists(tmp_path):
-    cache = ImageCacheService(cache_dir=str(tmp_path / "thumbs"))
-    raw = _make_jpeg_bytes(width=1600, height=1200)
-
-    saved = cache.cache_thumbnail_from_bytes("FILE_123", raw, variant="thumb")
-
-    assert saved is not None
-    assert saved.is_file()
-    with Image.open(saved) as thumb:
-        assert max(thumb.size) == 480
-
-
 def test_public_event_image_thumb_caches_and_hits_disk_on_repeat_request(published_file, monkeypatch):
     eid, cache = published_file
     thumb_bytes = _make_jpeg_bytes(width=480, height=320)

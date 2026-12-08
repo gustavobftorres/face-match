@@ -97,6 +97,10 @@ Context cleanup guarantees: `app.tenant_id` is only ever set transaction-locally
 
 An empty URL raises with the same runbook hint. The API lifespan (`app/main.py`) and the Celery `worker_init` signal (`app/core/celery_app.py`) call it, so neither starts with the owner URL. Create the runtime login role with SQL as the owner (`CREATE ROLE app_runtime LOGIN PASSWORD '<strong>' NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB;`), run `provision_context`, and put only that role in `DATABASE_URL` (see AGENTS.md section 3). `tests/db/test_runtime_role.py` covers the provisioned role (accepted), the owner/superuser, a `BYPASSRLS` role, a member of a `BYPASSRLS` role, a `CREATEROLE` role, members of predefined data roles, a database owner, a member of the schema `public` owner, a table owner and a member of a table owner (all refused, using throwaway roles and databases), the connect timeout, and the API lifespan.
 
+## Drive index runs
+
+Migration `007` adds FORCE RLS tables for runs, listed files and staged vectors. Composite foreign keys follow tenant, event, run and Drive file ownership. A partial unique index gives each event a single current run. The `list_drive_index_work()` function only returns tenant, event and run IDs plus a cleanup flag. The reconciler reserves and cleans up work in tenant-scoped sessions.
+
 ## Runtime role grants
 
 `python -m app.db.provision_context <runtime-role>` (run with the migration-owner URL) is authoritative and idempotent. In one transaction it first revokes everything the role directly holds in schema `public` (all tables and their column privileges, all sequences, all routines, and the schema itself), then grants exactly what the application code uses:
@@ -108,9 +112,12 @@ An empty URL raises with the same runbook hint. The API lifespan (`app/main.py`)
 | `tenant_branding` | SELECT; INSERT (tenant_id, palette, colors, logo_png, tagline, instagram_url); UPDATE (palette, colors, logo_png, theme_version, tagline, instagram_url) |
 | `events` | SELECT, DELETE; INSERT (id, tenant_id, name, slug, description); UPDATE (name, slug, description, status, updated_at, drive_folder_id, drive_access_token, photo_count, faces_count, index_status, indexed_at) |
 | `event_faces` | SELECT, DELETE; INSERT (id, tenant_id, event_id, file_id, file_name, download_url, thumbnail_url, encoding) |
+| `drive_index_runs` | SELECT, DELETE; INSERT (tenant_id, event_id, id, folder_id, access_token); UPDATE (state, access_token, dispatched_at) |
+| `drive_index_files` | SELECT; INSERT (tenant_id, event_id, run_id, file_id, file_name, download_url, thumbnail_url); UPDATE (state, attempts, available_at, lease_token, error_code) |
+| `drive_index_faces` | SELECT, DELETE; INSERT (tenant_id, event_id, run_id, file_id, id, encoding) |
 | `users` | SELECT; INSERT (id, google_subject, email, display_name); UPDATE (google_subject, email, display_name) |
 | `login_challenges` | SELECT, DELETE; INSERT (tenant_id, hostname, nonce_hash, expires_at) |
 | `app_sessions` | SELECT; INSERT (token_hash, tenant_id, hostname, user_id, csrf_hash, expires_at); UPDATE (revoked_at) |
-| functions | EXECUTE on `current_tenant_id()` (RLS policies), `lookup_tenant_hostname(text)`, `claim_tenant_invitations(uuid, uuid)`, `list_public_hub_clients()` |
+| functions | EXECUTE on `current_tenant_id()` (RLS policies), `lookup_tenant_hostname(text)`, `claim_tenant_invitations(uuid, uuid)`, `list_public_hub_clients()`, `list_drive_index_work()` |
 
 Nothing else is granted: no TRUNCATE (it bypasses RLS), no privileges on `tenant_domains`, `tenant_invitations`, `tenant_hostname_lookup`, `event_participations`, `gallery_*` or `schema_migrations`, and no EXECUTE on `gallery_pending_jobs()` or `sync_tenant_hostname_lookup()`. `users.password_hash` is written only by `provision_tenant` (owner URL); the runtime role only reads it. Extension routines in `public` (pgvector) stay usable through their default PUBLIC grants. Any new table, column write or function used by runtime code must be added here and in `provision_context.py`, then provisioning rerun.

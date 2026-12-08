@@ -23,7 +23,9 @@ Every handler borrows connections from the per-process pool (`app/db/pool.py`): 
   - `require_csrf(request, auth)`: Shared `Origin` + `X-CSRF-Token` check used by every authenticated mutation.
 - `tenant_admin.py` (authenticated `owner`/`admin` session + `Origin` + `X-CSRF-Token`):
   - `GET /api/v1/admin/access`, `GET/POST /api/v1/admin/events`, `GET/PATCH/DELETE /api/v1/admin/events/{id}`, `POST /api/v1/admin/events/{id}/publish|unpublish|close`.
-  - `POST /api/v1/admin/events/{id}/drive`: Lists a public or OAuth Google Drive folder, resets `event_faces`, and queues background `events.index_drive_file` Celery tasks.
+  - `POST /api/v1/admin/events/{id}/drive`: Persists a run and deduplicated file inventory for a public or OAuth Google Drive folder. The response includes the event, `total_files`, and an admin-only `event.drive_index_run` summary with `id`, `folder_id`, `state`, `listed`, `with_face`, `no_face`, `failed` and `remaining`. Admin event reads return the same summary. Event-level counts and Drive metadata describe the served gallery.
+  - `GET /api/v1/admin/events/{id}/drive/{run_id}/failures`: Lists file IDs, names and safe error codes for the current run.
+  - `POST /api/v1/admin/events/{id}/drive/{run_id}/retry`: Requeues the failed files of the current failed run, accepting an optional fresh `access_token`. Returns `409` if the run is superseded or unavailable for retry.
   - `GET/PUT /api/v1/admin/branding`, `PUT/DELETE /api/v1/admin/branding/logo`. `PUT` accepts either a preset `palette` key or a full custom `colors` object (`primary`, `secondary`, `accent`, `background`, `surface`, `text` as `#rrggbb`, text contrast ≥ 4.5:1 against `background` and `surface`), never both; custom colors are stored with `palette = custom`.
   - `GET /api/v1/admin/branding/palette-suggestion`: Returns a readable palette derived from the tenant's stored logo (`404` without a logo).
   - `GET /api/v1/tenant/logo/{token}.png`: Public immutable logo endpoint scoped by `Host`.

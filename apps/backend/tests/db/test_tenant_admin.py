@@ -1,15 +1,24 @@
 import os
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
-from uuid import uuid4
+from threading import Event
+from time import monotonic, sleep
+from uuid import UUID, uuid4
 
+import httpx
+import numpy as np
 import psycopg
 import pytest
+from celery.contrib.testing.worker import start_worker
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from kombu.exceptions import OperationalError
 from PIL import Image
 from psycopg import sql
 
-from app.api import tenant_admin
+from app.api import hub, public_events, tenant_admin
 from app.api.app_session import get_google_verifier
 from app.api.app_session import router as session_router
 from app.api.public_events import router as public_events_router
@@ -20,6 +29,9 @@ from app.db.migrate import migrate
 from app.db.provision_context import provision as provision_runtime
 from app.db.provision_tenant import provision as provision_tenant
 from app.db.session import tenant_session
+from app.services import drive_index_store
+from app.services.drive_index_store import MAX_ATTEMPTS, RunKey
+from app.workers import event_drive_tasks
 
 ADMIN, RUNTIME = os.getenv("TEST_DATABASE_ADMIN_URL"), os.getenv("TEST_DATABASE_RUNTIME_URL")
 pytestmark = pytest.mark.skipif(not ADMIN or not RUNTIME, reason="disposable PostgreSQL URLs not configured")
@@ -62,6 +74,7 @@ def world(monkeypatch):
         tenant_admin.public_router,
         context_router,
         public_events_router,
+        hub.router,
     ):
         app.include_router(router, prefix=V1)
     state = {}
@@ -469,6 +482,7 @@ def test_provisioning_cli_is_idempotent_validated_and_not_http(world):
             "PATCH /api/v1/admin/events/{event_id}",
             "DELETE /api/v1/admin/events/{event_id}",
             "POST /api/v1/admin/events/{event_id}/drive",
+            "POST /api/v1/admin/events/{event_id}/drive/{run_id}/retry",
             "POST /api/v1/admin/events/{event_id}/publish",
             "POST /api/v1/admin/events/{event_id}/unpublish",
             "POST /api/v1/admin/events/{event_id}/close",
@@ -777,6 +791,7 @@ def test_provision_context_is_authoritative_over_preexisting_grants(world):
                 "public.lookup_tenant_hostname(text)",
                 "public.claim_tenant_invitations(uuid, uuid)",
                 "public.list_public_hub_clients()",
+                "public.list_drive_index_work()",
                 "public.gallery_pending_jobs()",
                 "public.sync_tenant_hostname_lookup()",
             )
@@ -793,6 +808,11 @@ def test_provision_context_is_authoritative_over_preexisting_grants(world):
         ("events", "DELETE"),
         ("event_faces", "SELECT"),
         ("event_faces", "DELETE"),
+        ("drive_index_runs", "SELECT"),
+        ("drive_index_runs", "DELETE"),
+        ("drive_index_files", "SELECT"),
+        ("drive_index_faces", "SELECT"),
+        ("drive_index_faces", "DELETE"),
         ("users", "SELECT"),
         ("login_challenges", "SELECT"),
         ("login_challenges", "DELETE"),
@@ -825,6 +845,19 @@ def test_provision_context_is_authoritative_over_preexisting_grants(world):
             "thumbnail_url",
             "encoding",
         },
+        ("drive_index_runs", "INSERT"): {"tenant_id", "event_id", "id", "folder_id", "access_token"},
+        ("drive_index_runs", "UPDATE"): {"state", "access_token", "dispatched_at"},
+        ("drive_index_files", "INSERT"): {
+            "tenant_id",
+            "event_id",
+            "run_id",
+            "file_id",
+            "file_name",
+            "download_url",
+            "thumbnail_url",
+        },
+        ("drive_index_files", "UPDATE"): {"state", "attempts", "available_at", "lease_token", "error_code"},
+        ("drive_index_faces", "INSERT"): {"tenant_id", "event_id", "run_id", "file_id", "id", "encoding"},
         ("users", "INSERT"): {"id", "google_subject", "email", "display_name"},
         ("users", "UPDATE"): {"google_subject", "email", "display_name"},
         ("login_challenges", "INSERT"): {"tenant_id", "hostname", "nonce_hash", "expires_at"},
@@ -837,6 +870,7 @@ def test_provision_context_is_authoritative_over_preexisting_grants(world):
         "public.lookup_tenant_hostname(text)": True,
         "public.claim_tenant_invitations(uuid, uuid)": True,
         "public.list_public_hub_clients()": True,
+        "public.list_drive_index_work()": True,
         "public.gallery_pending_jobs()": False,
         "public.sync_tenant_hostname_lookup()": False,
     }
@@ -854,3 +888,318 @@ def test_logo_etag_accepts_weak_validators(world):
     etag = owner.get(url).headers["etag"]
     assert owner.get(url, headers={"if-none-match": "W/" + etag}).status_code == 304
     assert owner.get(url, headers={"if-none-match": f'"x", W/{etag}'}).status_code == 304
+
+
+def test_drive_reindex_keeps_the_published_gallery(world, monkeypatch):
+    tenant = world["tenants"]["a"]
+    owner = world["login"](tenant["host"], "owner-a-" + world["suffix"], tenant["email"])
+    mutate = world["mutate"]
+    created = mutate(owner, "POST", "/admin/events", json={"name": "Album", "slug": "album"})
+    event_id = created.json()["id"]
+    path = f"/admin/events/{event_id}"
+    assert mutate(owner, "POST", path + "/publish").status_code == 200
+    with psycopg.connect(ADMIN) as conn:
+        conn.execute(
+            "UPDATE events SET photo_count = 2, faces_count = 1, index_status = 'ready' WHERE id = %s",
+            (event_id,),
+        )
+        conn.execute(
+            """INSERT INTO event_faces (id, tenant_id, event_id, file_id, file_name, encoding)
+               VALUES (%s, %s, %s, 'existing', 'existing.jpg', %s::vector)""",
+            (uuid4(), tenant["id"], event_id, "[" + ",".join(["0"] * 128) + "]"),
+        )
+    monkeypatch.setattr(
+        tenant_admin, "list_public_drive_folder", lambda _: ("folder", [{"id": "new", "name": "new.jpg"}])
+    )
+    response = mutate(
+        owner, "POST", path + "/drive", json={"drive_link": "https://drive.google.com/drive/folders/folder123"}
+    )
+    assert response.status_code == 200
+    anonymous = world["client"](tenant["host"])
+    public_event = anonymous.get(f"{V1}/public/events/{event_id}").json()
+    assert (public_event["photo_count"], public_event["faces_count"], public_event["index_status"]) == (2, 1, "ready")
+    with psycopg.connect(ADMIN) as conn:
+        assert conn.execute("SELECT file_id FROM event_faces WHERE event_id = %s", (event_id,)).fetchall() == [
+            ("existing",)
+        ]
+
+
+def import_album(world, monkeypatch, files, *, private=False):
+    tenant = world["tenants"]["a"]
+    owner = world["login"](tenant["host"], "owner-a-" + world["suffix"], tenant["email"])
+    mutate = world["mutate"]
+    created = mutate(owner, "POST", "/admin/events", json={"name": "Album", "slug": "album"})
+    event_id = UUID(created.json()["id"])
+    path = f"/admin/events/{event_id}"
+    assert mutate(owner, "POST", path + "/publish").status_code == 200
+
+    inventory = [{"id": file, "name": f"{file}.jpg"} for file in files]
+    monkeypatch.setattr(tenant_admin, "list_public_drive_folder", lambda _: ("folder", inventory))
+    monkeypatch.setattr(tenant_admin, "list_drive_files", lambda *_: inventory)
+    payload = {"drive_link": "folder_1234"}
+    if private:
+        payload["access_token"] = "expired-test-authorization"
+    response = mutate(owner, "POST", path + "/drive", json=payload)
+    assert response.status_code == 200, response.text
+    run = response.json()["event"]["drive_index_run"]
+    return owner, path, RunKey(UUID(tenant["id"]), event_id, UUID(run["id"]))
+
+
+def complete_reserved(key, files, encodings=()):
+    for file, token in files:
+        assert drive_index_store.claim_file(key, file, token)
+        drive_index_store.complete_file(key, file, token, encodings=encodings)
+
+
+def expire_leases(key, state):
+    with psycopg.connect(ADMIN) as conn:
+        conn.execute(
+            """UPDATE drive_index_files SET available_at = now() - interval '1 second'
+               WHERE tenant_id = %s AND event_id = %s AND run_id = %s AND state = %s""",
+            (*key.params, state),
+        )
+
+
+def test_overlap_duplicate_delivery_and_gallery_switch(world, monkeypatch, tmp_path):
+    owner, path, old = import_album(world, monkeypatch, ["removed", "removed"])
+    current = owner.get(V1 + path).json()["drive_index_run"]
+    assert (current["listed"], current["remaining"]) == (1, 1)
+    face = np.zeros(128)
+    complete_reserved(old, drive_index_store.reserve_files(old), [face])
+    previous = owner.get(V1 + path).json()
+    assert (previous["photo_count"], previous["faces_count"], previous["index_status"]) == (1, 1, "ready")
+    tenant = world["tenants"]["a"]
+    anonymous = world["client"](tenant["host"])
+    search_path = f"{V1}/public/events/{old.event_id}/search"
+    old_image = f"{V1}/public/events/{old.event_id}/images/removed"
+    monkeypatch.setattr(settings, "HUB_HOSTS", ["localhost"])
+    business_hub = world["client"]("localhost")
+
+    def hub_album():
+        data = business_hub.get(f"{V1}/hub/clients").json()
+        client = next(client for client in data["clients"] if client["id"] == str(old.tenant_id))
+        return next(event for event in client["recent_events"] if event["id"] == str(old.event_id))
+
+    monkeypatch.setattr(settings, "PREWARM_THUMBNAILS_ON_SEARCH", False)
+    monkeypatch.setattr(public_events, "get_face_encodings", lambda _: [face])
+    thumbnail = tmp_path / "cached.jpg"
+    thumbnail.write_bytes(b"cached thumbnail")
+
+    async def cached(**_kwargs):
+        return thumbnail
+
+    monkeypatch.setattr(public_events.image_cache_service, "get_or_fetch_variant", cached)
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, content=b"drive bytes", headers={"content-type": "image/jpeg"})
+    )
+    http_client = httpx.AsyncClient
+    monkeypatch.setattr(public_events.httpx, "AsyncClient", lambda **kwargs: http_client(transport=transport, **kwargs))
+
+    def start():
+        result = world["mutate"](owner, "POST", path + "/drive", json={"drive_link": "replacement_1234"})
+        assert result.status_code == 200
+        return RunKey(old.tenant_id, old.event_id, UUID(result.json()["event"]["drive_index_run"]["id"]))
+
+    monkeypatch.setattr(tenant_admin, "list_public_drive_folder", lambda _: ("replacement", [{"id": "shared"}]))
+    superseded = start()
+    [(file, token)] = drive_index_store.reserve_files(superseded)
+    assert drive_index_store.claim_file(superseded, file, token)
+    monkeypatch.setattr(
+        tenant_admin, "list_public_drive_folder", lambda _: ("replacement", [{"id": "shared"}, {"id": "blank"}])
+    )
+    current = start()
+    with tenant_session(RUNTIME, UUID(world["tenants"]["b"]["id"])) as conn:
+        for table in ("drive_index_runs", "drive_index_files", "drive_index_faces"):
+            assert conn.execute(sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(table))).fetchone() == (0,)
+    assert (
+        drive_index_store.claim_file(
+            RunKey(UUID(world["tenants"]["b"]["id"]), current.event_id, current.run_id), file, token
+        )
+        is None
+    )
+    drive_index_store.complete_file(superseded, file, token, encodings=[face])
+    drive_index_store.discard_superseded(superseded)
+    entries = dict(drive_index_store.reserve_files(current))
+    complete_reserved(current, [("blank", entries["blank"])])
+    file, token = "shared", entries["shared"]
+    with ThreadPoolExecutor(2) as threads:
+        contenders = [threads.submit(drive_index_store.claim_file, current, file, token) for _ in range(2)]
+        assert sorted(contender.result() is not None for contender in contenders) == [False, True]
+
+    search = anonymous.post(search_path, json={"target_face": "eA=="}).json()
+    assert (search["total_photos"], [match["file_id"] for match in search["matches"]]) == (1, ["removed"])
+    assert anonymous.get(old_image + "?size=thumb").content == b"cached thumbnail"
+    assert anonymous.get(old_image).content == b"drive bytes"
+    assert hub_album()["photo_count"] == 1
+
+    promotion_written, allow_commit = Event(), Event()
+    finalize = drive_index_store.finalize_if_complete
+
+    def pause_before_commit(conn, key, run):
+        finalize(conn, key, run)
+        promotion_written.set()
+        assert allow_commit.wait(timeout=10)
+
+    with monkeypatch.context() as patch, ThreadPoolExecutor(1) as threads:
+        patch.setattr(drive_index_store, "finalize_if_complete", pause_before_commit)
+        promotion = threads.submit(drive_index_store.complete_file, current, file, token, encodings=[face, face])
+        try:
+            assert promotion_written.wait(timeout=10)
+            search = anonymous.post(search_path, json={"target_face": "eA=="}).json()
+            assert (search["total_photos"], [match["file_id"] for match in search["matches"]]) == (1, ["removed"])
+        finally:
+            allow_commit.set()
+        promotion.result(timeout=10)
+
+    drive_index_store.complete_file(current, file, token, encodings=[])
+    drive_index_store.complete_file(superseded, file, token, encodings=[])
+    search = anonymous.post(search_path, json={"target_face": "eA=="}).json()
+    assert (search["total_photos"], [match["file_id"] for match in search["matches"]]) == (2, ["shared"])
+    assert anonymous.get(old_image + "?size=thumb").status_code == 404
+    assert hub_album()["photo_count"] == 2
+    event = owner.get(V1 + path).json()
+    assert event["drive_folder_id"] == "replacement_1234"
+    assert (event["photo_count"], event["faces_count"], event["index_status"]) == (2, 2, "ready")
+    assert event["drive_index_run"] == {
+        "id": str(current.run_id),
+        "folder_id": "replacement_1234",
+        "state": "ready",
+        "listed": 2,
+        "remaining": 0,
+        "with_face": 1,
+        "no_face": 1,
+        "failed": 0,
+    }
+
+
+def test_retry_failed_private_file_reuses_successes_and_keeps_event_closed(world, monkeypatch):
+    owner, path, key = import_album(world, monkeypatch, ["good", "no-face", "private"], private=True)
+    monkeypatch.setattr(
+        event_drive_tasks, "encode_image_faces", lambda data: [np.zeros(128)] if data == b"good" else []
+    )
+
+    def download(file, access_token):
+        if file == "private" and access_token != "fresh-test-authorization":
+            request = httpx.Request("GET", "https://example.test/")
+            httpx.Response(401, request=request).raise_for_status()
+        return file.encode()
+
+    monkeypatch.setattr(event_drive_tasks, "download_drive_file", download)
+    for file, token in drive_index_store.reserve_files(key):
+        event_drive_tasks.index_event_drive_file.run(*map(str, key.params), file, str(token))
+    run = owner.get(V1 + path).json()["drive_index_run"]
+    assert (run["state"], run["listed"], run["with_face"], run["no_face"], run["failed"], run["remaining"]) == (
+        "failed",
+        3,
+        1,
+        1,
+        1,
+        0,
+    )
+    retry_url = f"{path}/drive/{key.run_id}/retry"
+    failure_url = f"{V1}{path}/drive/{key.run_id}/failures"
+    assert owner.get(failure_url).json() == {
+        "files": [{"file_id": "private", "file_name": "private.jpg", "error_code": "drive_reconnect"}]
+    }
+    anonymous = world["client"](world["tenants"]["a"]["host"])
+    assert anonymous.get(failure_url).status_code == 401
+    foreign_owner = world["login"](
+        world["tenants"]["b"]["host"], "owner-b-" + world["suffix"], world["tenants"]["b"]["email"]
+    )
+    assert foreign_owner.get(failure_url).status_code == 404
+    assert world["mutate"](foreign_owner, "POST", retry_url, json={}).status_code == 404
+    assert world["mutate"](owner, "POST", path + "/close").status_code == 200
+    assert (
+        world["mutate"](owner, "POST", retry_url, json={"access_token": "fresh-test-authorization"}).status_code == 200
+    )
+    [(file, token)] = drive_index_store.reserve_files(key)
+    assert file == "private"
+    event_drive_tasks.index_event_drive_file.run(*map(str, key.params), file, str(token))
+    event = owner.get(V1 + path).json()
+    assert (event["status"], event["photo_count"], event["faces_count"], event["index_status"]) == (
+        "closed",
+        3,
+        1,
+        "ready",
+    )
+    assert (event["drive_index_run"]["with_face"], event["drive_index_run"]["no_face"]) == (1, 2)
+    assert anonymous.get(f"{V1}/public/events/{key.event_id}").status_code == 404
+
+
+def test_worker_loss_exhaustion_and_event_deletion(world, monkeypatch):
+    owner, path, key = import_album(world, monkeypatch, ["photo"])
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        [(file, lease)] = drive_index_store.reserve_files(key)
+        assert drive_index_store.claim_file(key, file, lease) == (None, attempt)
+        expire_leases(key, "running")
+        drive_index_store.complete_file(key, file, lease, encodings=[np.zeros(128)])
+    assert drive_index_store.reserve_files(key) == []
+    failures = owner.get(f"{V1}{path}/drive/{key.run_id}/failures").json()["files"]
+    assert [failure["error_code"] for failure in failures] == ["worker_lost"]
+    assert world["mutate"](owner, "POST", f"{path}/drive/{key.run_id}/retry", json={}).status_code == 200
+    [(file, lease)] = drive_index_store.reserve_files(key)
+    assert drive_index_store.claim_file(key, file, lease) == (None, 1)
+    assert world["mutate"](owner, "DELETE", path).status_code == 204
+    drive_index_store.complete_file(key, file, lease, encodings=[np.zeros(128)])
+    with tenant_session(RUNTIME, key.tenant_id) as conn:
+        assert conn.execute("SELECT 1 FROM drive_index_runs WHERE event_id = %s", (key.event_id,)).fetchone() is None
+
+
+def wait_for_progress(owner, path, predicate):
+    deadline = monotonic() + 20
+    while monotonic() < deadline:
+        run = owner.get(V1 + path).json()["drive_index_run"]
+        if predicate(run):
+            return run
+        sleep(0.1)
+    pytest.fail(f"Drive index did not recover before timeout. Last state: {run}")
+
+
+def test_partial_celery_dispatch_recovers_after_scheduler_and_worker_restart(world, monkeypatch, tmp_path):
+    owner, path, key = import_album(world, monkeypatch, ["one", "two", "three"])
+    celery = event_drive_tasks.celery_app
+    task = event_drive_tasks.index_event_drive_file
+    list_work = drive_index_store.list_work
+    monkeypatch.setattr(drive_index_store, "list_work", lambda: [(run, old) for run, old in list_work() if run == key])
+    monkeypatch.setattr(event_drive_tasks, "download_drive_file", lambda *_: b"photo")
+    monkeypatch.setattr(event_drive_tasks, "encode_image_faces", lambda _: [])
+    real_publish = task.apply_async
+    calls = []
+
+    def partial_dispatch(*args, **kwargs):
+        calls.append(kwargs["args"])
+        if len(calls) == 2:
+            raise OperationalError("temporary broker interruption")
+        return real_publish(*args, **kwargs)
+
+    with start_worker(celery, pool="solo", perform_ping_check=False, shutdown_timeout=10):
+        with monkeypatch.context() as patch:
+            patch.setattr(task, "apply_async", partial_dispatch)
+            event_drive_tasks.reconcile_drive_index.run()
+        assert len(calls) == 2
+        wait_for_progress(owner, path, lambda run: run["no_face"] == 1)
+    expire_leases(key, "queued")
+    with start_worker(celery, pool="solo", perform_ping_check=False, shutdown_timeout=10):
+        with (tmp_path / "beat.log").open("wb") as log:
+            beat = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "celery",
+                    "-A",
+                    "app.core.celery_app",
+                    "beat",
+                    "--schedule",
+                    str(tmp_path / "schedule"),
+                    "--pidfile",
+                    "",
+                ],
+                stdout=log,
+                stderr=log,
+            )
+            try:
+                run = wait_for_progress(owner, path, lambda run: run["state"] == "ready")
+            finally:
+                beat.terminate()
+                beat.wait(timeout=10)
+    assert (run["listed"], run["no_face"], run["remaining"], run["failed"]) == (3, 3, 0, 0)

@@ -22,6 +22,13 @@ GRANT_STATEMENTS = (
     "GRANT UPDATE (palette, colors, logo_png, theme_version, tagline, instagram_url) ON public.tenant_branding TO {}",
     "GRANT SELECT, DELETE ON public.event_faces TO {}",
     "GRANT INSERT (id, tenant_id, event_id, file_id, file_name, download_url, thumbnail_url, encoding) ON public.event_faces TO {}",
+    "GRANT SELECT, DELETE ON public.drive_index_runs, public.drive_index_faces TO {}",
+    "GRANT SELECT ON public.drive_index_files TO {}",
+    "GRANT INSERT (tenant_id, event_id, id, folder_id, access_token) ON public.drive_index_runs TO {}",
+    "GRANT UPDATE (state, access_token, dispatched_at) ON public.drive_index_runs TO {}",
+    "GRANT INSERT (tenant_id, event_id, run_id, file_id, file_name, download_url, thumbnail_url) ON public.drive_index_files TO {}",
+    "GRANT UPDATE (state, attempts, available_at, lease_token, error_code) ON public.drive_index_files TO {}",
+    "GRANT INSERT (tenant_id, event_id, run_id, file_id, id, encoding) ON public.drive_index_faces TO {}",
     "GRANT SELECT ON public.users TO {}",
     "GRANT INSERT (id, google_subject, email, display_name) ON public.users TO {}",
     "GRANT UPDATE (google_subject, email, display_name) ON public.users TO {}",
@@ -34,6 +41,7 @@ GRANT_STATEMENTS = (
     "GRANT EXECUTE ON FUNCTION public.lookup_tenant_hostname(text) TO {}",
     "GRANT EXECUTE ON FUNCTION public.claim_tenant_invitations(uuid, uuid) TO {}",
     "GRANT EXECUTE ON FUNCTION public.list_public_hub_clients() TO {}",
+    "GRANT EXECUTE ON FUNCTION public.list_drive_index_work() TO {}",
 )
 
 

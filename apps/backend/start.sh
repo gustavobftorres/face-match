@@ -20,7 +20,11 @@ if command -v nproc >/dev/null 2>&1; then
 else
     CORES=2
 fi
-celery -A app.core.celery_app worker --loglevel=info -c "$CORES" &
+CELERY_SCHEDULER=()
+if [[ "${CELERY_BEAT_ENABLED:-true}" == "true" ]]; then
+    CELERY_SCHEDULER=(--beat --schedule /tmp/facematch-celerybeat-schedule)
+fi
+celery -A app.core.celery_app worker --loglevel=info -c "$CORES" "${CELERY_SCHEDULER[@]}" &
 echo "Starting FastAPI server..."
 PORT=${PORT:-8000}
 uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1

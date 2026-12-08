@@ -24,8 +24,8 @@ Persists each import and its deduplicated files. Handles leased work, staged emb
 
 ### `image_cache_service.py`
 Disk-backed async thumbnail cache and connection-pooled Drive image fetcher:
-- `get_or_fetch_variant`: Serves `thumb` (`480px`) or `preview` (`1080px`) JPEG variants from disk (`THUMBNAIL_CACHE_DIR`) or fetches/resizes atomically on cache miss with per-file in-flight locks.
-- `prewarm_variants`: Concurrently warms cached thumbnails for matched search results in background tasks.
+- `get_or_fetch_variant`: Serves `thumb` (`480px`) or `preview` (`1080px`) JPEG variants from disk (`THUMBNAIL_CACHE_DIR`) or fetches and resizes on a cache miss. Concurrent requests for the same file and variant share an in-flight fetch. Cache writes are atomic.
+- `enqueue_prewarm`: Offers matched thumbnails to a process-wide queue with up to 48 pending entries and four active fetches. Prewarming uses a separate HTTP pool with a two-second fetch deadline. A visible cache miss pauses dispatch, takes its queued file directly, and retries failed speculative work with the visible request’s Drive credential. Shutdown cancels outstanding fetches and closes both pools.
 
 ### `branding.py`
 Predefined WCAG-AA-verified tenant palettes (`violet`, `ocean`, `forest`, `sunset`, `graphite`, `siqui`, `anyclub`, `apogee`), `THEME_KEYS`, `logo_token`, and `process_logo` (metadata-free bounded raster PNG re-encoder).

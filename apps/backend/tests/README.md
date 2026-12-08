@@ -6,7 +6,7 @@ Automated test suite verifying tenant event Drive indexing, public event image d
 ## Structure
 - `evaluation/`: Tests for offline evaluation metrics and benchmark evaluation pipelines.
 - `test_event_drive_indexing.py`: Tests for Drive folder parsing and run-aware worker error classification and retry scheduling. The database suite covers the authenticated import flow, dispatch recovery and promotion.
-- `test_image_cache.py`: Thumbnail generation plus `GET /public/events/{id}/images/{file_id}` caching, streaming, and download headers.
+- `test_image_cache.py`: Covers cached image delivery, the process-wide prewarm limit, visible-request priority, fetch deduplication, timeouts, temporary Drive failure, the prewarm toggle, and shutdown.
 - `test_hub_and_public_events.py`: Hub listing, client auth gating, unowned-file rejection, and 404 assertions for retired anonymous legacy routes.
 - `db/test_tenant_admin.py`: PostgreSQL tests for organizer admin API isolation between two tenants, roles, CSRF, RLS at the database layer (cross-tenant writes affect 0 rows, TRUNCATE denied), the exact authoritative runtime grant set from `provision_context`, invitations and the provisioning CLI.
 - `db/test_runtime_role.py`: Startup runtime-role check: provisioned role accepted; owner/superuser, `BYPASSRLS`, `CREATEROLE`, member of a `BYPASSRLS` role, member of `pg_read_all_data`/`pg_write_all_data`/`pg_read_server_files`, database owner, member of the schema `public` owner, table owner and member of a table owner refused (throwaway roles and databases, dropped afterwards); API lifespan refusal; empty-URL message, connect-timeout default and Celery `worker_init` exit (these three run without a database).

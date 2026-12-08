@@ -94,6 +94,11 @@ This document is the authoritative record of business rules, architectural decis
 - **Recovery:** A scheduled Celery task reserves due files with expiring leases. Worker claims count as attempts. The worker writes its file outcome and staged vectors in one transaction after rechecking its run and lease. Redis carries Celery messages. PostgreSQL owns progress, retry deadlines and the work still due after a restart or partial dispatch. The runtime-only `list_drive_index_work()` function returns bounded work identifiers across tenants. Reservations, results and cleanup use tenant-scoped sessions. Legacy task messages are discarded on the new worker.
 - **Admin progress:** The authenticated event API reports run counts independently of the served gallery. Admins can inspect failures and reset only failed files of the current failed run, with a fresh private Drive access token if required. A successful no-face file contributes to the photo count but has zero searchable embeddings.
 
+### ADR-009: Process-wide Thumbnail Prewarming
+
+- **Decision:** Search can offer its first 24 matched thumbnails to one best-effort queue per API process. The queue holds at most 48 pending files and runs up to four speculative fetches through a separate HTTP connection pool with a two-second deadline per fetch. It drops new work when full and pauses dispatch while visible cache misses are waiting.
+- **Priority and recovery:** A visible request takes a queued file directly and joins a fetch already running for the same file and variant. It retries a failed speculative fetch through the visible HTTP pool using its own Drive credential. Published-event ownership is checked before cache or Drive access. The API lifespan cancels outstanding thumbnail work and closes both connection pools on shutdown.
+
 ---
 
 ## 3. Client Onboarding & Operations Runbook

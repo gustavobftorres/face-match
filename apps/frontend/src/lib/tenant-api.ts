@@ -177,6 +177,23 @@ export function getPublicEventImageUrl(
   return `/api/v1/public/events/${encodeURIComponent(eventId)}/images/${encodeURIComponent(fileId)}?${params.toString()}`;
 }
 
+export type DriveIndexRun = {
+  id: string;
+  folder_id: string;
+  state: "indexing" | "ready" | "failed";
+  listed: number;
+  with_face: number;
+  no_face: number;
+  failed: number;
+  remaining: number;
+};
+
+export type DriveIndexFailure = {
+  file_id: string;
+  file_name: string;
+  error_code: string;
+};
+
 export type AdminEvent = {
   id: string;
   name: string;
@@ -184,6 +201,7 @@ export type AdminEvent = {
   status: "draft" | "published" | "closed";
   description: string | null;
   drive_folder_id: string | null;
+  drive_index_run: DriveIndexRun | null;
   photo_count: number;
   faces_count: number;
   index_status: "idle" | "indexing" | "ready" | "failed";
@@ -228,6 +246,16 @@ export const indexAdminEventDrive = (id: string, driveLink: string, accessToken?
     method: "POST",
     headers: { ...csrfHeaders(), ...json },
     body: JSON.stringify({ drive_link: driveLink, access_token: accessToken || null }),
+  });
+const adminDriveRun = (eventId: string, runId: string) =>
+  `${adminEvent(eventId)}/drive/${encodeURIComponent(runId)}`;
+export const listDriveIndexFailures = (eventId: string, runId: string) =>
+  request<{ files: DriveIndexFailure[] }>(`${adminDriveRun(eventId, runId)}/failures`);
+export const retryAdminDriveRun = (eventId: string, runId: string, accessToken?: string | null) =>
+  request<AdminEvent>(`${adminDriveRun(eventId, runId)}/retry`, {
+    method: "POST",
+    headers: { ...csrfHeaders(), ...json },
+    body: JSON.stringify({ access_token: accessToken || null }),
   });
 export const getAdminBranding = () => request<AdminBranding>("/admin/branding");
 export const updateAdminBranding = (update: string | BrandingUpdatePayload) => {

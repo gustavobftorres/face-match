@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LogOut, Palette, FolderKanban } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -28,6 +28,7 @@ export default function ClientPanelPage() {
   const [phase, setPhase] = useState<PanelPhase>("loading");
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [events, setEvents] = useState<AdminEvent[]>([]);
+  const eventRequest = useRef(0);
   const [branding, setBranding] = useState<AdminBranding | null>(null);
   const [activeTab, setActiveTab] = useState<"events" | "branding">("events");
 
@@ -81,11 +82,12 @@ export default function ClientPanelPage() {
   }, []);
 
   const refreshEventsOnly = useCallback(async () => {
+    const request = ++eventRequest.current;
     try {
       const res = await listAdminEvents();
-      setEvents(res.events);
+      if (request === eventRequest.current) setEvents(res.events);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
+      if (request === eventRequest.current && error instanceof ApiError && error.status === 401) {
         setSession(null);
         setPhase("login");
       }
@@ -96,17 +98,26 @@ export default function ClientPanelPage() {
     void loadPanel();
   }, [loadPanel]);
 
+  const hasIndexing = events.some((item) => item.drive_index_run?.state === "indexing");
+
   useEffect(() => {
-    if (phase !== "ready") return;
-    const hasIndexing = events.some((item) => item.index_status === "indexing");
-    if (!hasIndexing) return;
-    const interval = setInterval(() => void refreshEventsOnly(), 4000);
-    return () => clearInterval(interval);
-  }, [phase, events, refreshEventsOnly]);
+    if (phase !== "ready" || !hasIndexing) return;
+    let cancelled = false;
+    const poll = async () => {
+      await refreshEventsOnly();
+      if (!cancelled) timer = setTimeout(poll, 4000);
+    };
+    let timer = setTimeout(poll, 4000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [phase, hasIndexing, refreshEventsOnly]);
 
   const handleLogout = async () => {
     try {
       await logout();
+      ++eventRequest.current;
       setSession(null);
       setEvents([]);
       setPhase("login");

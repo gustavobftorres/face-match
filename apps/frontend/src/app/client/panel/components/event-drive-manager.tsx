@@ -24,6 +24,7 @@ import {
 } from "@/lib/tenant-api";
 import { useAuth } from "@/hooks/use-auth";
 import { ClientThemeConfig } from "@/themes/types";
+import { DriveIndexProgress } from "./drive-index-progress";
 
 const STATUS_LABELS: Record<AdminEvent["status"], string> = {
   draft: "Rascunho",
@@ -33,8 +34,8 @@ const STATUS_LABELS: Record<AdminEvent["status"], string> = {
 
 const INDEX_LABELS: Record<AdminEvent["index_status"], string> = {
   idle: "Sem Drive",
-  indexing: "Indexando...",
-  ready: "Pronto",
+  indexing: "Reindexação necessária",
+  ready: "Galeria pronta",
   failed: "Falhou",
 };
 
@@ -139,7 +140,7 @@ export function EventDriveManager({
   };
 
   const handleIndexDrive = async (eventItem: AdminEvent) => {
-    const link = (driveInputs[eventItem.id] || eventItem.drive_folder_id || "").trim();
+    const link = (driveInputs[eventItem.id] || eventItem.drive_index_run?.folder_id || eventItem.drive_folder_id || "").trim();
     if (!link) {
       toast.error("Cole o link ou ID da pasta do Google Drive.");
       return;
@@ -552,6 +553,19 @@ export function EventDriveManager({
                   </div>
                 </div>
 
+                {eventItem.drive_index_run && (
+                  <DriveIndexProgress
+                    key={eventItem.drive_index_run.id}
+                    eventId={eventItem.id}
+                    run={eventItem.drive_index_run}
+                    theme={theme}
+                    accessToken={authState.accessToken}
+                    busy={busy}
+                    onFailure={handleFailure}
+                    onRefresh={onRefresh}
+                  />
+                )}
+
                 <div
                   className="pt-3 border-t flex flex-col sm:flex-row gap-2.5"
                   style={{ borderColor: theme.border }}
@@ -563,7 +577,7 @@ export function EventDriveManager({
                       setDriveInputs((prev) => ({ ...prev, [eventItem.id]: event.target.value }))
                     }
                     placeholder={
-                      eventItem.drive_folder_id
+                      (eventItem.drive_index_run || eventItem.drive_folder_id)
                         ? "Cole um novo link do Drive para trocar ou clique em Reindexar"
                         : "https://drive.google.com/drive/folders/..."
                     }
@@ -572,16 +586,16 @@ export function EventDriveManager({
                   />
                   <button
                     type="button"
-                    disabled={busy || eventItem.index_status === "indexing"}
+                    disabled={busy || eventItem.drive_index_run?.state === "indexing"}
                     onClick={() => void handleIndexDrive(eventItem)}
                     className={`inline-flex items-center justify-center gap-1.5 h-10 px-4 text-xs sm:text-sm font-medium shrink-0 cursor-pointer disabled:opacity-50 ${theme.buttonRadiusClass}`}
                     style={{ backgroundColor: theme.ink, color: theme.surfaceBg }}
                   >
                     <FolderPlus className="h-3.5 w-3.5" />
                     <span>
-                      {eventItem.index_status === "indexing"
+                      {eventItem.drive_index_run?.state === "indexing"
                         ? "Indexando..."
-                        : eventItem.drive_folder_id
+                        : (eventItem.drive_index_run || eventItem.drive_folder_id)
                         ? "Indexar / Reindexar Drive"
                         : "Vincular e indexar Drive"}
                     </span>

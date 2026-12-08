@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { motion, useReducedMotion } from "framer-motion";
 import { RefreshCw } from "lucide-react";
 import { getHubClients, HubClient } from "@/lib/tenant-api";
 import { HubHeader } from "./components/hub-header";
@@ -8,7 +7,6 @@ import { ClientShowcaseGrid } from "./components/client-showcase-grid";
 import { RecentEventsStrip } from "./components/recent-events-strip";
 
 export default function HubPage() {
-  const prefersReducedMotion = useReducedMotion();
   const [clients, setClients] = useState<HubClient[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
@@ -32,12 +30,7 @@ export default function HubPage() {
   }, [loadClients]);
 
   return (
-    <motion.div
-      initial={prefersReducedMotion ? false : { opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-      className="min-h-[100dvh] flex flex-col bg-[#FCF9F2] text-[#211E1D]"
-    >
+    <div className="min-h-[100dvh] flex flex-col bg-[#FCF9F2] text-[#211E1D]">
       <HubHeader />
 
       <main className="flex-1 w-full pb-20">
@@ -70,6 +63,6 @@ export default function HubPage() {
       <footer className="py-8 text-center text-xs text-[#6E675F]">
         Face Match
       </footer>
-    </motion.div>
+    </div>
   );
 }

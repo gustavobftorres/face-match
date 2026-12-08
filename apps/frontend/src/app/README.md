@@ -1,7 +1,7 @@
 # app
 
 ## Purpose
-Route-level pages and domain modules rendered by the host-aware React Router entry point (`src/main.tsx`).
+Route-level pages and domain modules loaded on demand by the host-aware React Router tree (`routes.tsx`), mounted by `src/main.tsx`. The business hub, client event page, admin panel and Drive callback have separate route chunks.
 
 ## Internal Architecture
 - `hub/`: Root-domain Face Match Business Hub (`/` on `HUB_HOSTS`) navigating active clients and published events.

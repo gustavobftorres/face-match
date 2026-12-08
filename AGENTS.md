@@ -99,6 +99,11 @@ This document is the authoritative record of business rules, architectural decis
 - **Decision:** Search can offer its first 24 matched thumbnails to one best-effort queue per API process. The queue holds at most 48 pending files and runs up to four speculative fetches through a separate HTTP connection pool with a two-second deadline per fetch. It drops new work when full and pauses dispatch while visible cache misses are waiting.
 - **Priority and recovery:** A visible request takes a queued file directly and joins a fetch already running for the same file and variant. It retries a failed speculative fetch through the visible HTTP pool using its own Drive credential. Published-event ownership is checked before cache or Drive access. The API lifespan cancels outstanding thumbnail work and closes both connection pools on shutdown.
 
+### ADR-010: Host-aware Frontend Route Chunks
+
+- **Decision:** The host-aware React Router entry point loads the Business Hub, public event page, client panel and Drive OAuth callback through separate lazy imports. The application shell owns the shared loading status and retains the prepainted tenant canvas across direct navigation and route changes. The public selfie upload path has its own image helpers so its bundle skips the Drive OAuth client.
+- **Routing:** Client aliases and redirects are resolved by the existing router. The panel loads for either `/painel` or `/manage`. A Drive callback loads on its callback route, then navigates to the panel after the exchange. Hub hosts load only their Hub route. Route chunk loading preserves the tenant canvas while the tenant context request is pending.
+
 ---
 
 ## 3. Client Onboarding & Operations Runbook

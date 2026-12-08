@@ -20,7 +20,7 @@ Stdlib `scrypt` password hashing (`hash_password`) and constant-time verificatio
 Reads tenant-scoped published events and matches from `event_faces`. The search query returns its matches, photo count and Drive credential from the same statement snapshot. `get_event_file_meta` verifies that a file is in the currently served published event before the image route accesses the cache or Google Drive. The store also defines the pgvector literal conversion and match confidence.
 
 ### `drive_index_store.py`
-Persists each import and its deduplicated files. Handles leased work, staged embeddings, per-file outcomes, retries, and atomic promotion to `event_faces`. Operations that change a current run, reservation or result take the event row lock and use tenant-scoped sessions.
+Persists each import and its deduplicated files. Handles leased work, staged embeddings, per-file outcomes, retries, and atomic promotion to `event_faces`. Drive indexing uses tenant-scoped sessions. File claims take a shared event row lock so workers can claim different files concurrently. Run changes, reservations and file results take the exclusive event row lock. The completion statement updates the outcome, stages all of the file’s embeddings, and checks for remaining files. The final promotion uses the insert row count for the face total.
 
 ### `image_cache_service.py`
 Disk-backed async thumbnail cache and connection-pooled Drive image fetcher:

@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID, uuid4
 
+from psycopg import sql
+
 from app.core.config import settings
 from app.db.pool import pooled_connection
 from app.db.session import tenant_session
@@ -39,10 +41,11 @@ class RunKey:
         return self.tenant_id, self.event_id, self.run_id
 
 
-def lock_event(conn, tenant_id: UUID, event_id: UUID) -> bool:
+def lock_event(conn, tenant_id: UUID, event_id: UUID, *, shared: bool = False) -> bool:
+    mode = sql.SQL("KEY SHARE") if shared else sql.SQL("UPDATE")
     return (
         conn.execute(
-            "SELECT id FROM events WHERE tenant_id = %s AND id = %s FOR UPDATE",
+            sql.SQL("SELECT id FROM events WHERE tenant_id = %s AND id = %s FOR {}").format(mode),
             (tenant_id, event_id),
         ).fetchone()
         is not None
@@ -60,15 +63,19 @@ def start_run(conn, tenant_id: UUID, event_id: UUID, folder_id: str, access_toke
         "INSERT INTO drive_index_runs (tenant_id, event_id, id, folder_id, access_token) VALUES (%s, %s, %s, %s, %s)",
         (*key.params, folder_id, access_token),
     )
-    with conn.cursor() as cursor:
-        cursor.executemany(
-            """INSERT INTO drive_index_files (tenant_id, event_id, run_id, file_id, file_name, download_url, thumbnail_url)
-               VALUES (%s, %s, %s, %s, %s, %s, %s)""",
-            [
-                (*key.params, file["id"], file.get("name", ""), file.get("webContentLink"), file.get("thumbnailLink"))
-                for file in files
-            ],
-        )
+    conn.execute(
+        """INSERT INTO drive_index_files (tenant_id, event_id, run_id, file_id, file_name, download_url, thumbnail_url)
+           SELECT %s, %s, %s, f.file_id, f.file_name, f.download_url, f.thumbnail_url
+           FROM unnest(%s::text[], %s::text[], %s::text[], %s::text[])
+                AS f(file_id, file_name, download_url, thumbnail_url)""",
+        (
+            *key.params,
+            [file["id"] for file in files],
+            [file.get("name", "") for file in files],
+            [file.get("webContentLink") for file in files],
+            [file.get("thumbnailLink") for file in files],
+        ),
+    )
 
 
 def failed_files(conn, key: RunKey):
@@ -143,8 +150,17 @@ def reserve_files(key: RunKey) -> list[tuple[str, UUID]]:
                  AND available_at <= clock_timestamp() AND attempts >= %s""",
             (*key.params, MAX_ATTEMPTS),
         )
-        if exhausted.rowcount:
-            finalize_if_complete(conn, key, run)
+        if (
+            exhausted.rowcount
+            and not conn.execute(
+                """SELECT 1 FROM drive_index_files
+               WHERE tenant_id = %s AND event_id = %s AND run_id = %s
+                 AND state IN ('pending', 'queued', 'running') LIMIT 1""",
+                key.params,
+            ).fetchone()
+        ):
+            finalize_run(conn, key, run)
+            return []
         active = conn.execute(
             """SELECT count(*) FROM drive_index_files WHERE tenant_id = %s AND event_id = %s AND run_id = %s
                  AND state IN ('queued', 'running') AND available_at > clock_timestamp()""",
@@ -174,18 +190,19 @@ def reserve_files(key: RunKey) -> list[tuple[str, UUID]]:
 
 def claim_file(key: RunKey, file_id: str, lease_token: UUID) -> tuple[str | None, int] | None:
     with tenant_session(settings.DATABASE_URL, key.tenant_id) as conn:
-        run = lock_indexing_run(conn, key)
-        if run is None:
+        if not lock_event(conn, key.tenant_id, key.event_id, shared=True):
             return None
-        row = conn.execute(
-            """UPDATE drive_index_files
-               SET state = 'running', attempts = attempts + 1, available_at = clock_timestamp() + %s
-               WHERE tenant_id = %s AND event_id = %s AND run_id = %s AND file_id = %s
-                 AND lease_token = %s AND state = 'queued' AND available_at > clock_timestamp()
-               RETURNING attempts""",
+        return conn.execute(
+            """UPDATE drive_index_files f
+               SET state = 'running', attempts = f.attempts + 1, available_at = clock_timestamp() + %s
+               FROM drive_index_runs r
+               WHERE (r.tenant_id, r.event_id, r.id) = (f.tenant_id, f.event_id, f.run_id)
+                 AND r.state = 'indexing'
+                 AND f.tenant_id = %s AND f.event_id = %s AND f.run_id = %s AND f.file_id = %s
+                 AND f.lease_token = %s AND f.state = 'queued' AND f.available_at > clock_timestamp()
+               RETURNING r.access_token, f.attempts""",
             (RUNNING_LEASE, *key.params, file_id, lease_token),
         ).fetchone()
-        return (run[1], row[0]) if row else None
 
 
 def complete_file(
@@ -203,37 +220,38 @@ def complete_file(
         state = "failed"
     else:
         state = "with_face" if len(encodings) else "no_face"
+    vectors = [vector_to_pg_literal(encoding) for encoding in encodings] if state == "with_face" else []
     with tenant_session(settings.DATABASE_URL, key.tenant_id) as conn:
-        run = lock_indexing_run(conn, key)
-        if run is None:
+        if not lock_event(conn, key.tenant_id, key.event_id):
             return
-        updated = conn.execute(
-            """UPDATE drive_index_files
-               SET state = %s, error_code = %s, available_at = clock_timestamp() + %s, lease_token = NULL
-               WHERE tenant_id = %s AND event_id = %s AND run_id = %s AND file_id = %s
-                 AND lease_token = %s AND state = 'running' AND available_at > clock_timestamp()""",
-            (state, error_code, retry_delay or timedelta(0), *key.params, file_id, lease_token),
-        )
-        if not updated.rowcount:
-            return
-        if state == "with_face":
-            with conn.cursor() as cursor:
-                cursor.executemany(
-                    """INSERT INTO drive_index_faces (tenant_id, event_id, run_id, file_id, id, encoding)
-                       VALUES (%s, %s, %s, %s, %s, %s::vector)""",
-                    [(*key.params, file_id, uuid4(), vector_to_pg_literal(encoding)) for encoding in encodings],
-                )
-        if state != "pending":
-            finalize_if_complete(conn, key, run)
+        run = conn.execute(
+            """WITH completed AS (
+                   UPDATE drive_index_files f
+                   SET state = %s, error_code = %s, available_at = clock_timestamp() + %s, lease_token = NULL
+                   FROM drive_index_runs r
+                   WHERE (r.tenant_id, r.event_id, r.id) = (f.tenant_id, f.event_id, f.run_id)
+                     AND r.state = 'indexing'
+                     AND f.tenant_id = %s AND f.event_id = %s AND f.run_id = %s AND f.file_id = %s
+                     AND f.lease_token = %s AND f.state = 'running' AND f.available_at > clock_timestamp()
+                   RETURNING f.tenant_id, f.event_id, f.run_id, f.file_id, f.state, r.folder_id, r.access_token
+               ), staged AS (
+                   INSERT INTO drive_index_faces (tenant_id, event_id, run_id, file_id, id, encoding)
+                   SELECT c.tenant_id, c.event_id, c.run_id, c.file_id, pg_catalog.gen_random_uuid(), v.encoding::vector
+                   FROM completed c CROSS JOIN unnest(%s::text[]) v(encoding)
+               )
+               SELECT c.folder_id, c.access_token FROM completed c
+               WHERE c.state <> 'pending' AND NOT EXISTS (
+                   SELECT 1 FROM drive_index_files other
+                   WHERE (other.tenant_id, other.event_id, other.run_id) = (c.tenant_id, c.event_id, c.run_id)
+                     AND other.file_id <> c.file_id AND other.state IN ('pending', 'queued', 'running')
+               )""",
+            (state, error_code, retry_delay or timedelta(0), *key.params, file_id, lease_token, vectors),
+        ).fetchone()
+        if run is not None:
+            finalize_run(conn, key, run)
 
 
-def finalize_if_complete(conn, key: RunKey, run: tuple[str, str | None]) -> None:
-    if conn.execute(
-        """SELECT 1 FROM drive_index_files WHERE tenant_id = %s AND event_id = %s AND run_id = %s
-           AND state IN ('pending', 'queued', 'running') LIMIT 1""",
-        key.params,
-    ).fetchone():
-        return
+def finalize_run(conn, key: RunKey, run: tuple[str, str | None]) -> None:
     listed, failed = conn.execute(
         """SELECT count(*), count(*) FILTER (WHERE state = 'failed') FROM drive_index_files
            WHERE tenant_id = %s AND event_id = %s AND run_id = %s""",

@@ -18,7 +18,7 @@ Pydantic `Settings` class loaded from repository-root and backend `.env` / `.env
 - `API_V1_STR` — API path prefix.
 - `ALLOWED_ORIGINS` — CORS origin whitelist.
 - `THUMBNAIL_CACHE_DIR` — disk directory caching generated `thumb` and `preview` JPEG files.
-- `PREWARM_THUMBNAILS_ON_SEARCH` — toggles background warming of matched photo thumbnails after `POST /public/events/{id}/search`.
+- `PREWARM_THUMBNAILS_ON_SEARCH` — toggles whether search offers matched thumbnails to the process-wide prewarm queue. Visible thumbnail requests continue fetching on cache misses when disabled.
 - `DRIVE_*` — centralized Google Drive endpoint templates.
 
 ### `celery_app.py`

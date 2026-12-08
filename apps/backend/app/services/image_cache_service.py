@@ -2,7 +2,7 @@ import asyncio
 import logging
 import os
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from io import BytesIO
 from pathlib import Path
 
@@ -23,28 +23,63 @@ IMAGE_CACHE_HEADERS: dict[str, str] = {
 }
 
 
+PREWARM_CONCURRENCY = 4
+PREWARM_QUEUE_LIMIT = 48
+PREWARM_TIMEOUT_SECONDS = 2.0
+
+
 class ImageCacheService:
     def __init__(self, cache_dir: str = settings.THUMBNAIL_CACHE_DIR):
         self.cache_dir = Path(cache_dir)
         self._client: httpx.AsyncClient | None = None
-        self._locks: dict[tuple[str, str], asyncio.Lock] = {}
+        self._prewarm_client: httpx.AsyncClient | None = None
+        self._pending: dict[tuple[str, str], str | None] = {}
+        self._inflight: dict[tuple[str, str], asyncio.Task[Path | None]] = {}
+        self._warming: set[tuple[str, str]] = set()
+        self._visible_waiters = 0
+        self._closing = False
 
     def get_cache_path(self, file_id: str, variant: str) -> Path:
         return self.cache_dir / variant / f"{file_id}.jpg"
 
-    def get_http_client(self) -> httpx.AsyncClient:
-        if self._client is None or self._client.is_closed:
-            self._client = httpx.AsyncClient(
+    def get_http_client(self, *, speculative: bool = False) -> httpx.AsyncClient:
+        client = self._prewarm_client if speculative else self._client
+        if client is None or client.is_closed:
+            max_connections = PREWARM_CONCURRENCY if speculative else 40
+            max_keepalive_connections = PREWARM_CONCURRENCY if speculative else 20
+            client = httpx.AsyncClient(
                 follow_redirects=True,
                 timeout=20.0,
-                limits=httpx.Limits(max_connections=40, max_keepalive_connections=20),
+                limits=httpx.Limits(
+                    max_connections=max_connections, max_keepalive_connections=max_keepalive_connections
+                ),
             )
-        return self._client
+            if speculative:
+                self._prewarm_client = client
+            else:
+                self._client = client
+        return client
 
     async def close(self) -> None:
-        if self._client is not None and not self._client.is_closed:
-            await self._client.aclose()
-        self._client = None
+        self._closing = True
+        self._pending.clear()
+        try:
+            tasks = tuple(self._inflight.values())
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await asyncio.gather(
+                *(
+                    client.aclose()
+                    for client in (self._client, self._prewarm_client)
+                    if client is not None and not client.is_closed
+                )
+            )
+        finally:
+            self._inflight.clear()
+            self._warming.clear()
+            self._client = self._prewarm_client = None
+            self._closing = False
 
     @staticmethod
     def resize_to_jpeg(raw_bytes: bytes, max_width: int, quality: int = 82) -> bytes:
@@ -70,8 +105,10 @@ class ImageCacheService:
         self,
         url: str,
         headers: dict[str, str] | None = None,
+        *,
+        speculative: bool,
     ) -> tuple[bytes, str] | None:
-        client = self.get_http_client()
+        client = self.get_http_client(speculative=speculative)
         try:
             response = await client.get(url, headers=headers)
         except Exception:
@@ -88,6 +125,8 @@ class ImageCacheService:
         file_id: str,
         variant: str,
         access_token: str | None = None,
+        *,
+        speculative: bool,
     ) -> bytes | None:
         width = IMAGE_VARIANT_WIDTHS[variant]
         if access_token:
@@ -95,6 +134,7 @@ class ImageCacheService:
             fetched = await self._fetch_candidate_image(
                 api_url,
                 headers={"Authorization": f"Bearer {access_token}"},
+                speculative=speculative,
             )
             if fetched is not None:
                 raw_bytes, _ = fetched
@@ -105,7 +145,7 @@ class ImageCacheService:
             settings.DRIVE_THUMBNAIL_SIZE_URL.format(file_id=file_id, width=width),
         )
         for url in thumbnail_candidates:
-            fetched = await self._fetch_candidate_image(url)
+            fetched = await self._fetch_candidate_image(url, speculative=speculative)
             if fetched is not None:
                 raw_bytes, content_type = fetched
                 if "jpeg" in content_type or "jpg" in content_type:
@@ -113,11 +153,53 @@ class ImageCacheService:
                 return await asyncio.to_thread(self.resize_to_jpeg, raw_bytes, width)
 
         fallback_url = settings.DRIVE_PUBLIC_DOWNLOAD_URL.format(file_id=file_id)
-        fetched = await self._fetch_candidate_image(fallback_url)
+        fetched = await self._fetch_candidate_image(fallback_url, speculative=speculative)
         if fetched is not None:
             raw_bytes, _ = fetched
             return await asyncio.to_thread(self.resize_to_jpeg, raw_bytes, width)
         return None
+
+    def _cached_variant(self, key: tuple[str, str]) -> Path | None:
+        path = self.get_cache_path(*key)
+        try:
+            return path if path.is_file() and path.stat().st_size > 0 else None
+        except FileNotFoundError:
+            return None
+
+    def _start_fetch(
+        self, key: tuple[str, str], access_token: str | None, *, speculative: bool
+    ) -> asyncio.Task[Path | None]:
+        task = asyncio.create_task(self._fetch_and_cache(key, access_token, speculative=speculative))
+        self._inflight[key] = task
+        if speculative:
+            self._warming.add(key)
+        return task
+
+    async def _fetch_and_cache(
+        self, key: tuple[str, str], access_token: str | None, *, speculative: bool
+    ) -> Path | None:
+        try:
+            async with asyncio.timeout(PREWARM_TIMEOUT_SECONDS if speculative else None):
+                data = await self._fetch_variant_bytes(*key, access_token, speculative=speculative)
+                return self.save_variant_bytes(*key, data) if data else None
+        except TimeoutError:
+            return None
+        except Exception as exc:
+            logger.warning("Could not cache image variant %s for %s (%s)", key[1], key[0], type(exc).__name__)
+            return None
+        finally:
+            self._inflight.pop(key, None)
+            self._warming.discard(key)
+            self._drain_prewarm_queue()
+
+    def _drain_prewarm_queue(self) -> None:
+        if self._closing or self._visible_waiters:
+            return
+        while self._pending and len(self._warming) < PREWARM_CONCURRENCY:
+            key = next(iter(self._pending))
+            token = self._pending.pop(key)
+            if key not in self._inflight and not self._cached_variant(key):
+                self._start_fetch(key, token, speculative=True)
 
     async def get_or_fetch_variant(
         self,
@@ -125,54 +207,38 @@ class ImageCacheService:
         variant: str,
         access_token: str | None = None,
     ) -> Path | None:
-        if variant not in IMAGE_VARIANT_WIDTHS:
+        if variant not in IMAGE_VARIANT_WIDTHS or self._closing:
             return None
-        cache_path = self.get_cache_path(file_id, variant)
-        if cache_path.is_file() and cache_path.stat().st_size > 0:
-            return cache_path
+        key = (file_id, variant)
+        if cached := self._cached_variant(key):
+            return cached
 
-        lock_key = (file_id, variant)
-        lock = self._locks.setdefault(lock_key, asyncio.Lock())
-        async with lock:
-            if cache_path.is_file() and cache_path.stat().st_size > 0:
-                return cache_path
-            variant_bytes = await self._fetch_variant_bytes(
-                file_id=file_id,
-                variant=variant,
-                access_token=access_token,
-            )
-            if not variant_bytes:
-                return None
-            saved_path = self.save_variant_bytes(file_id, variant, variant_bytes)
+        self._visible_waiters += 1
+        self._pending.pop(key, None)
+        try:
+            if task := self._inflight.get(key):
+                was_warming = key in self._warming
+                result = await asyncio.shield(task)
+                if result is not None or not was_warming or self._closing:
+                    return result
+                if cached := self._cached_variant(key):
+                    return cached
+            task = self._inflight.get(key) or self._start_fetch(key, access_token, speculative=False)
+            return await asyncio.shield(task)
+        finally:
+            self._visible_waiters -= 1
+            self._drain_prewarm_queue()
 
-        if len(self._locks) > 4096:
-            stale = [k for k, v in self._locks.items() if not v.locked()]
-            for key in stale[:2048]:
-                self._locks.pop(key, None)
-
-        return saved_path
-
-    async def prewarm_variants(
-        self,
-        file_ids: Iterable[str],
-        token_resolver: Callable[[str], str | None],
-        variant: str = "thumb",
-        concurrency: int = 8,
-    ) -> None:
-        if variant not in IMAGE_VARIANT_WIDTHS:
+    async def enqueue_prewarm(self, file_ids: Iterable[str], access_token: str | None) -> None:
+        if self._closing:
             return
-        pending = [fid for fid in dict.fromkeys(file_ids) if not (self.get_cache_path(fid, variant).is_file())]
-        if not pending:
-            return
-
-        semaphore = asyncio.Semaphore(concurrency)
-
-        async def warm_one(fid: str) -> None:
-            async with semaphore:
-                token = token_resolver(fid)
-                await self.get_or_fetch_variant(fid, variant, access_token=token)
-
-        await asyncio.gather(*(warm_one(fid) for fid in pending), return_exceptions=True)
+        for file_id in file_ids:
+            if len(self._pending) >= PREWARM_QUEUE_LIMIT:
+                break
+            key = (file_id, "thumb")
+            if key not in self._pending and key not in self._inflight and not self._cached_variant(key):
+                self._pending[key] = access_token
+        self._drain_prewarm_queue()
 
 
 image_cache_service = ImageCacheService()

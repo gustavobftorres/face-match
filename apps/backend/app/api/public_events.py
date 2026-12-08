@@ -114,10 +114,9 @@ async def search_public_event_faces(
 
     if settings.PREWARM_THUMBNAILS_ON_SEARCH and matches:
         background_tasks.add_task(
-            image_cache_service.prewarm_variants,
+            image_cache_service.enqueue_prewarm,
             [m["file_id"] for m in matches[:24]],
-            lambda _fid: event_access_token,
-            "thumb",
+            event_access_token,
         )
 
     return {

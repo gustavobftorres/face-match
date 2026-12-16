@@ -33,40 +33,39 @@ class EventFaceStore:
         target_encoding: np.ndarray,
         tolerance: float = 0.6,
     ) -> tuple[int, str | None, list[dict[str, Any]]] | None:
+        effective_tolerance = min(tolerance, settings.PUBLIC_SEARCH_MAX_DISTANCE)
         target_literal = vector_to_pg_literal(target_encoding)
         with tenant_session(settings.DATABASE_URL, tenant_id) as conn:
             rows = conn.execute(
                 """SELECT e.photo_count, e.drive_access_token, match.*
                    FROM events e
                    LEFT JOIN LATERAL (
-                       SELECT f.file_id, f.file_name, f.download_url, f.thumbnail_url,
+                       SELECT DISTINCT ON (f.file_id) f.file_id, f.file_name, f.download_url, f.thumbnail_url,
                               (f.encoding <-> %s::vector) AS distance
                        FROM event_faces f
                        WHERE f.tenant_id = e.tenant_id AND f.event_id = e.id
                          AND (f.encoding <-> %s::vector) <= %s
+                       ORDER BY f.file_id, distance
                    ) match ON true
                    WHERE e.id = %s AND e.status = 'published'
-                   ORDER BY match.distance""",
-                (target_literal, target_literal, float(tolerance), event_id),
+                   ORDER BY match.distance, match.file_id""",
+                (target_literal, target_literal, effective_tolerance, event_id),
             ).fetchall()
         if not rows:
             return None
         total_photos, access_token = rows[0][:2]
-        best_by_file: dict[str, dict[str, Any]] = {}
-        for _, _, file_id, file_name, download_url, thumbnail_url, distance in rows:
-            if file_id is None:
-                continue
-            confidence = compute_confidence(float(distance), float(tolerance))
-            if file_id not in best_by_file or confidence > best_by_file[file_id]["confidence"]:
-                best_by_file[file_id] = {
-                    "file_id": file_id,
-                    "file_name": file_name,
-                    "download_url": download_url,
-                    "thumbnail_url": thumbnail_url,
-                    "confidence": confidence,
-                }
-        results = list(best_by_file.values())
-        results.sort(key=lambda item: item["confidence"], reverse=True)
+        results = [
+            {
+                "file_id": file_id,
+                "file_name": file_name,
+                "download_url": download_url,
+                "thumbnail_url": thumbnail_url,
+                "confidence": compute_confidence(distance, tolerance),
+                "needs_review": distance >= settings.PUBLIC_SEARCH_PRIMARY_DISTANCE,
+            }
+            for _, _, file_id, file_name, download_url, thumbnail_url, distance in rows
+            if file_id is not None
+        ]
         return total_photos, access_token, results
 
     def get_event_file_meta(

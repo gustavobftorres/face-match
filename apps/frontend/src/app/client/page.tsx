@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import {
   ApiError,
   getPublicEventImageUrl,
+  groupSearchResults,
   getTenant,
   listPublicEvents,
   PublicEvent,
@@ -44,6 +45,7 @@ export default function ClientHubPage() {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [linkedEventUnavailable, setLinkedEventUnavailable] = useState(false);
+  const preparedSelfie = useRef<Promise<string | null> | null>(null);
   const searchRequestRef = useRef(0);
   const selectedEventIdRef = useRef<string | null>(null);
 
@@ -116,6 +118,7 @@ export default function ClientHubPage() {
 
   const handleFilePicked = (file: File | null) => {
     invalidateSearch();
+    preparedSelfie.current = file ? resizeImageForUpload(file).catch(() => null) : null;
     setSelectedFile(file);
     if (file) {
       setTimeout(() => {
@@ -139,25 +142,18 @@ export default function ClientHubPage() {
     setIsSearching(true);
     setSearchResponse(null);
     try {
-      const resized = await resizeImageForUpload(selectedFile);
+      const resized = await preparedSelfie.current;
+      if (!resized) throw new Error("Não foi possível ler a selfie. Escolha outra imagem.");
       if (!isCurrent()) return;
       const result = await searchPublicEventFaces(selectedEvent.id, resized);
       if (!isCurrent()) return;
-      const normalized: SearchResponse = {
-        folder_id: result.event_id,
-        total_photos: result.total_photos,
-        elapsed_ms: result.elapsed_ms,
-        matches: result.matches.map((match) => ({
-          file_id: match.file_id,
-          file_name: match.file_name,
-          confidence: match.confidence,
-          download_url: match.download_url || undefined,
-          thumbnail_url: match.thumbnail_url || undefined,
-        })),
-      };
+      const normalized = groupSearchResults(result);
       setSearchResponse(normalized);
       if (normalized.matches.length > 0) {
-        toast.success(`${normalized.matches.length} foto(s) encontrada(s)`);
+        const count = normalized.matches.length;
+        toast.success(count === 1 ? "1 foto encontrada" : `${count} fotos encontradas`);
+      } else if (normalized.review.length > 0) {
+        toast.info("Há fotos possíveis para conferir.");
       } else {
         toast.info("Nenhuma foto correspondente encontrada");
       }

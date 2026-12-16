@@ -4,6 +4,7 @@
 Automated test suite verifying tenant event Drive indexing, public event image delivery, thumbnail caching, tenant isolation (RLS), and the offline evaluation pipeline.
 
 ## Structure
+- `test_event_recognition.py`: Single-face validation, upsample fallback, multiscale detection, overlap suppression, worker errors and offline scoring.
 - `evaluation/`: Tests for offline evaluation metrics and benchmark evaluation pipelines.
 - `test_event_drive_indexing.py`: Tests for Drive folder parsing and run-aware worker error classification and retry scheduling. The database suite covers the authenticated import flow, dispatch recovery and promotion.
 - `test_image_cache.py`: Covers cached image delivery, the process-wide prewarm limit, visible-request priority, fetch deduplication, timeouts, temporary Drive failure, the prewarm toggle, and shutdown.

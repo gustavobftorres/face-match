@@ -133,3 +133,16 @@ test('Drive failure details and retries are scoped to the event and current run'
   assert.equal(retry.headers['X-CSRF-Token'], 'drive-csrf');
   assert.deepEqual(JSON.parse(retry.body), { access_token: 'fresh-drive-token' });
 });
+
+test('public results keep the server ranking and separate review photos without dropping them', () => {
+  const event = { event_id: 'album', total_photos: 9, elapsed_ms: 12 };
+  const photo = (file_id, needs_review) => ({ file_id, needs_review, file_name: 'photo.jpg', confidence: 0.58 });
+  const matches = [photo('z', false), photo('a', false), photo('uncertain', true)];
+  const result = api.groupSearchResults({ ...event, matches });
+  assert.equal(result.folder_id, 'album');
+  assert.deepEqual(result.matches.map(item => item.file_id), ['z', 'a']);
+  assert.deepEqual(result.review.map(item => item.file_id), ['uncertain']);
+  const onlyReview = api.groupSearchResults({ ...event, matches: [matches[2]] });
+  assert.equal(onlyReview.matches.length, 0);
+  assert.equal(onlyReview.review.length, 1);
+});

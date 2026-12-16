@@ -8,9 +8,9 @@ from kombu.exceptions import OperationalError
 
 from app.core.celery_app import celery_app
 from app.services import drive_index_store
-from app.services.ai_service import encode_image_faces
 from app.services.drive_index_store import MAX_ATTEMPTS, RunKey
 from app.services.drive_service import download_drive_file
+from app.services.event_recognition import encode_event_photo
 
 logger = logging.getLogger(__name__)
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
@@ -62,7 +62,7 @@ def index_event_drive_file(tenant_id: str, event_id: str, run_id: str, file_id: 
         error_code = "drive_download_failed"
     else:
         try:
-            encodings = encode_image_faces(image_content)
+            encodings = encode_event_photo(image_content)
         except SoftTimeLimitExceeded:
             error_code, retry_seconds = "processing_timeout", 2 ** (attempts - 1)
         except Exception:

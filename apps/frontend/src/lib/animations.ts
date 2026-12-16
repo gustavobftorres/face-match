@@ -94,17 +94,6 @@ export const staggerContainer: Variants = {
   },
 };
 
-export const staggerFastContainer: Variants = {
-  hidden: { opacity: 0 },
-  visible: {
-    opacity: 1,
-    transition: {
-      staggerChildren: 0.045,
-      delayChildren: 0.03,
-    },
-  },
-};
-
 export const staggerItem: Variants = {
   hidden: {
     opacity: 0,

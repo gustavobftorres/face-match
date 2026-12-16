@@ -982,7 +982,7 @@ def test_overlap_duplicate_delivery_and_gallery_switch(world, monkeypatch, tmp_p
         return next(event for event in client["recent_events"] if event["id"] == str(old.event_id))
 
     monkeypatch.setattr(settings, "PREWARM_THUMBNAILS_ON_SEARCH", False)
-    monkeypatch.setattr(public_events, "get_face_encodings", lambda _: [face])
+    monkeypatch.setattr(public_events, "encode_selfie", lambda _: face)
     thumbnail = tmp_path / "cached.jpg"
     thumbnail.write_bytes(b"cached thumbnail")
 
@@ -1116,7 +1116,7 @@ def test_distinct_drive_files_claim_in_parallel_and_keep_exact_totals(world, mon
 def test_retry_failed_private_file_reuses_successes_and_keeps_event_closed(world, monkeypatch):
     owner, path, key = import_album(world, monkeypatch, ["good", "no-face", "private"], private=True)
     monkeypatch.setattr(
-        event_drive_tasks, "encode_image_faces", lambda data: [np.zeros(128)] if data == b"good" else []
+        event_drive_tasks, "encode_event_photo", lambda data: [np.zeros(128)] if data == b"good" else []
     )
 
     def download(file, access_token):
@@ -1203,7 +1203,7 @@ def test_partial_celery_dispatch_recovers_after_scheduler_and_worker_restart(wor
     list_work = drive_index_store.list_work
     monkeypatch.setattr(drive_index_store, "list_work", lambda: [(run, old) for run, old in list_work() if run == key])
     monkeypatch.setattr(event_drive_tasks, "download_drive_file", lambda *_: b"photo")
-    monkeypatch.setattr(event_drive_tasks, "encode_image_faces", lambda _: [])
+    monkeypatch.setattr(event_drive_tasks, "encode_event_photo", lambda _: [])
     real_publish = task.apply_async
     calls = []
 

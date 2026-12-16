@@ -38,3 +38,7 @@ A `worker_process_shutdown` receiver (`close_database_pools`) closes the child's
 | `task_reject_on_worker_lost`| `True`| Pairs with `task_acks_late` to ensure re-queue on crash     |
 | `task_soft_time_limit`      | `360` | Raises `SoftTimeLimitExceeded` after 360 s — allows cleanup |
 | `task_time_limit`           | `420` | Hard kills the task after 420 s — last resort               |
+
+FRONTEND_DIST selects a compiled frontend directory for same-origin web deployments.
+
+The Siqui pilot sets PUBLIC_SEARCH_PRIMARY_DISTANCE to 0.50 (exclusive) and PUBLIC_SEARCH_MAX_DISTANCE to 0.55 (inclusive). The server applies the lower of the requested tolerance and its configured maximum. Both thresholds are provisional pending labeled event validation. Other deployments retain the ADR-011 defaults.

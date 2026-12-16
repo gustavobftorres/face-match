@@ -1,4 +1,4 @@
-FROM python:3.11-slim
+FROM python:3.11-slim AS dependencies
 
 ENV PYTHONUNBUFFERED=1
 ENV DEBIAN_FRONTEND=noninteractive
@@ -11,7 +11,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     liblapack-dev \
     libx11-dev \
     libgtk-3-dev \
-    redis-server \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -21,18 +20,25 @@ COPY requirements.txt .
 # Prevent dlib compilation from exhausting RAM by limiting CMake to 1 core
 ENV CMAKE_BUILD_PARALLEL_LEVEL=1
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
+    pip install --no-cache-dir -r requirements.txt "setuptools==69.5.1"
 
-# Copy application code
+FROM python:3.11-slim AS backend
+ENV PYTHONUNBUFFERED=1
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libopenblas0 liblapack3 libx11-6 libgtk-3-0 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=dependencies /usr/local/lib/python3.11/site-packages/ /usr/local/lib/python3.11/site-packages/
+COPY --from=dependencies /usr/local/bin/ /usr/local/bin/
 COPY . .
-
-# Expose FastAPI port
-EXPOSE 7860
-
-# Give permissions to the Hugging Face user (1000)
-RUN chown -R 1000:1000 /app
+RUN mkdir -p /app/.cache && chown 1000:1000 /app/.cache
 USER 1000
-
-RUN chmod +x start.sh
-
+EXPOSE 8000
 CMD ["./start.sh"]
+
+FROM backend AS cloud-run
+COPY --from=web_dist / /app/frontend/
+ENV FRONTEND_DIST=/app/frontend
+
+FROM backend AS api

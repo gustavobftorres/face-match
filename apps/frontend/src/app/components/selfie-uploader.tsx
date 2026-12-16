@@ -121,7 +121,7 @@ export function SelfieUploader({
             </div>
 
             <p className="text-sm font-medium" style={{ color: theme.ink }}>
-              Solte sua foto aqui
+              Escolha uma selfie só sua, com o rosto bem iluminado.
             </p>
 
             <div className="mt-4 grid grid-cols-2 sm:flex items-center justify-center gap-2 w-full">

@@ -1,3 +1,5 @@
+import type { SearchResponse } from "./types";
+
 export class ApiError extends Error {
   constructor(public status: number, message?: string) {
     super(message || `API error ${status}`);
@@ -76,6 +78,7 @@ export type PublicEventSearchMatch = {
   file_id: string;
   file_name: string;
   confidence: number;
+  needs_review?: boolean;
   download_url?: string | null;
   thumbnail_url?: string | null;
 };
@@ -162,6 +165,27 @@ export function searchPublicEventFaces(eventId: string, base64TargetFace: string
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ target_face: cleanPayload, tolerance }),
   });
+}
+
+export function groupSearchResults(result: PublicEventSearchResponse): SearchResponse {
+  const normalized: SearchResponse = {
+    folder_id: result.event_id,
+    total_photos: result.total_photos,
+    elapsed_ms: result.elapsed_ms,
+    matches: [],
+    review: [],
+  };
+  for (const match of result.matches) {
+    const group = match.needs_review ? normalized.review : normalized.matches;
+    group.push({
+      file_id: match.file_id,
+      file_name: match.file_name,
+      confidence: match.confidence,
+      download_url: match.download_url || undefined,
+      thumbnail_url: match.thumbnail_url || undefined,
+    });
+  }
+  return normalized;
 }
 
 export function getPublicEventImageUrl(

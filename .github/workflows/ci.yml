@@ -47,6 +47,9 @@ jobs:
               - "ruff.toml"
             docker:
               - ".github/workflows/ci.yml"
+              - "apps/frontend/**"
+              - "apps/backend/.dockerignore"
+              - "apps/backend/app/**"
               - "apps/backend/Dockerfile"
               - "apps/backend/requirements.txt"
               - "apps/backend/start.sh"
@@ -222,14 +225,30 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm ci && npm run build
+        working-directory: apps/frontend
+        env:
+          VITE_STANDALONE_CLIENT: "true"
       - uses: docker/setup-buildx-action@v4
       - uses: docker/build-push-action@v7
         with:
           context: apps/backend
+          target: cloud-run
+          build-contexts: web_dist=./apps/frontend/dist
           push: false
+          load: true
           tags: face-match-backend:ci
           cache-from: type=gha,scope=backend-image
           cache-to: type=gha,mode=max,scope=backend-image
+
+      - name: Check the web image and native recognition dependencies
+        run: >
+          docker run --rm face-match-backend:ci python -c
+          'import face_recognition; from app.main import app;
+          assert any(getattr(route, "path", "") == "/eventos/{event_slug}" for route in app.routes)'
 
   ci-gate:
     name: CI Pipeline

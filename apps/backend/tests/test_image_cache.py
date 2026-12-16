@@ -258,23 +258,27 @@ def test_visible_thumbnail_recovers_from_failed_prewarm(tmp_path, monkeypatch, f
     asyncio.run(exercise())
 
 
-@pytest.mark.parametrize("prewarm_enabled", [True, False])
-def test_search_only_enqueues_thumbnails_when_prewarm_is_enabled(published_file, monkeypatch, prewarm_enabled):
+@pytest.mark.parametrize(("prewarm_enabled", "primary_count"), [(True, 25), (True, 2), (True, 0), (False, 25)])
+def test_search_only_enqueues_thumbnails_when_prewarm_is_enabled(
+    published_file, monkeypatch, prewarm_enabled, primary_count
+):
     eid, cache = published_file
-    matches = [{"file_id": f"photo-{i}"} for i in range(30)]
+    matches = [{"file_id": f"photo-{i}", "needs_review": i >= primary_count} for i in range(30)]
     enqueue = AsyncMock()
     monkeypatch.setattr(cache, "enqueue_prewarm", enqueue)
     monkeypatch.setattr(public_events.settings, "PREWARM_THUMBNAILS_ON_SEARCH", prewarm_enabled)
     monkeypatch.setattr(public_events.event_face_store, "is_published_event", lambda *_: True)
     monkeypatch.setattr(public_events.event_face_store, "search_event_faces", lambda *_: (30, "drive-token", matches))
-    monkeypatch.setattr(public_events, "get_face_encodings", lambda _: [[0]])
+    monkeypatch.setattr(public_events, "encode_selfie", lambda _: [0])
 
     response = TestClient(app).post(f"/api/v1/public/events/{eid}/search", json={"target_face": "eA=="})
 
     assert response.status_code == 200
     assert response.json()["matches"] == matches
-    if prewarm_enabled:
-        enqueue.assert_awaited_once_with([match["file_id"] for match in matches[:24]], "drive-token")
+    if prewarm_enabled and primary_count:
+        enqueue.assert_awaited_once_with(
+            [match["file_id"] for match in matches[: min(24, primary_count)]], "drive-token"
+        )
     else:
         enqueue.assert_not_awaited()
 

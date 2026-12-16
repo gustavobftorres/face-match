@@ -14,3 +14,5 @@ FastAPI + Celery + Redis + PostgreSQL (RLS + `pgvector`) backend for multi-tenan
 ## Usage
 Run the server: `uvicorn app.main:app --reload`
 Run a worker and scheduler: `celery -A app.core.celery_app worker --loglevel=info --beat --schedule /tmp/facematch-celerybeat-schedule`
+
+When FRONTEND_DIST is configured, main.py also serves the built client routes and static files.

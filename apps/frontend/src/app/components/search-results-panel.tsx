@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { FaceSearchMatch, SearchResponse } from "@/lib/types";
 import { fadeInUp, springs } from "@/lib/animations";
@@ -31,7 +32,7 @@ export function SearchResultsPanel({
           variants={prefersReducedMotion ? undefined : fadeInUp}
           initial={prefersReducedMotion ? false : "hidden"}
           animate="visible"
-          exit="exit"
+          exit={{ opacity: 0, transition: { duration: 0 } }}
           className="space-y-4"
         >
           <div
@@ -62,10 +63,10 @@ export function SearchResultsPanel({
           variants={prefersReducedMotion ? undefined : fadeInUp}
           initial={prefersReducedMotion ? false : "hidden"}
           animate="visible"
-          exit="exit"
+          exit={{ opacity: 0, transition: { duration: 0 } }}
         >
-          <SearchResultsGrid
-            matches={searchResponse.matches}
+          <GroupedResults
+            response={searchResponse}
             onOpenImage={onOpenImage}
             imageUrlBuilder={imageUrlBuilder}
             theme={theme}
@@ -77,7 +78,7 @@ export function SearchResultsPanel({
           variants={prefersReducedMotion ? undefined : fadeInUp}
           initial={prefersReducedMotion ? false : "hidden"}
           animate="visible"
-          exit="exit"
+          exit={{ opacity: 0, transition: { duration: 0 } }}
           transition={springs.snappy}
           className="flex flex-col items-center justify-center min-h-[240px] py-8 text-center"
         >
@@ -93,5 +94,43 @@ export function SearchResultsPanel({
         </motion.div>
       )}
     </AnimatePresence>
+  );
+}
+
+function GroupedResults({
+  response,
+  theme,
+  ...gridProps
+}: Pick<SearchResultsPanelProps, "onOpenImage" | "imageUrlBuilder"> & {
+  response: SearchResponse;
+  theme: ClientThemeConfig;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const count = response.review.length;
+  return (
+    <div className="space-y-5">
+      {(response.matches.length > 0 || count === 0) && (
+        <SearchResultsGrid matches={response.matches} theme={theme} {...gridProps} />
+      )}
+      {count > 0 && (
+        <section className="space-y-3">
+          <p className="text-sm" style={{ color: theme.inkMuted }}>
+            {response.matches.length === 0
+              ? "Encontramos apenas fotos com menor semelhança. Confira ou tente outra selfie."
+              : "Faltou alguma foto? Confira também as de menor semelhança."}
+          </p>
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+            className={`border px-4 py-2 text-sm font-medium cursor-pointer ${theme.buttonRadiusClass}`}
+            style={{ borderColor: theme.border, color: theme.ink, backgroundColor: theme.canvasBg }}
+          >
+            {expanded ? "Ocultar" : "Ver"} {count} {count === 1 ? "possível foto" : "possíveis fotos"}
+          </button>
+          {expanded && <SearchResultsGrid matches={response.review} review theme={theme} {...gridProps} />}
+        </section>
+      )}
+    </div>
   );
 }

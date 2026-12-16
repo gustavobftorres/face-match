@@ -1,10 +1,13 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from functools import partial
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from psycopg_pool import PoolTimeout
 
 from app.api.app_session import router as app_session_router
@@ -70,3 +73,26 @@ app.include_router(tenant_context_router, prefix=settings.API_V1_STR)
 app.include_router(app_session_router, prefix=settings.API_V1_STR)
 app.include_router(tenant_admin_router, prefix=settings.API_V1_STR)
 app.include_router(tenant_logo_router, prefix=settings.API_V1_STR)
+
+if settings.FRONTEND_DIST:
+    frontend_dist = Path(settings.FRONTEND_DIST)
+    frontend_index = frontend_dist / "index.html"
+    if not frontend_index.is_file():
+        raise RuntimeError("FRONTEND_DIST must contain a built index.html")
+
+    def frontend_page() -> FileResponse:
+        return FileResponse(frontend_index, headers={"Cache-Control": "no-cache"})
+
+    for path in ("/", "/eventos/{event_slug}", "/painel", "/manage", "/admin", "/auth/callback"):
+        app.add_api_route(path, frontend_page, methods=["GET", "HEAD"], include_in_schema=False)
+
+    def frontend_file(file: Path) -> FileResponse:
+        return FileResponse(file)
+
+    for entry in frontend_dist.iterdir():
+        if entry.is_dir():
+            app.mount(f"/{entry.name}", StaticFiles(directory=entry), name=entry.name)
+        elif entry.is_file():
+            app.add_api_route(
+                f"/{entry.name}", partial(frontend_file, entry), methods=["GET", "HEAD"], include_in_schema=False
+            )

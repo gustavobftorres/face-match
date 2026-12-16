@@ -16,7 +16,7 @@ interface ClientShellProps {
 export function ClientShell({ tenant, theme, children }: ClientShellProps) {
   const location = useLocation();
   const isPanel = location.pathname.startsWith("/painel") || location.pathname.startsWith("/manage");
-  const hubUrl = tenant?.hub_url || resolveHubUrl();
+  const hubUrl = import.meta.env.VITE_STANDALONE_CLIENT === "true" ? "/" : tenant?.hub_url || resolveHubUrl();
   const inferredSlug = tenant?.slug || inferClientSlugFromHost() || theme.key;
 
   useEffect(() => {

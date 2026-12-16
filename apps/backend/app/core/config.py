@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -12,6 +13,7 @@ REPO_ROOT = (
 
 class Settings(BaseSettings):
     API_V1_STR: str = "/api/v1"
+    FRONTEND_DIST: str = ""
     PROJECT_NAME: str = "Face Match"
     REDIS_URL: str = "redis://localhost:6379/0"
     ALLOWED_ORIGINS: list[str] = ["*"]
@@ -30,6 +32,8 @@ class Settings(BaseSettings):
     HUB_HOSTS: list[str] = ["localhost", "127.0.0.1"]
     SESSION_COOKIE_SECURE: bool = True
     THUMBNAIL_CACHE_DIR: str = str(BACKEND_ROOT / ".cache" / "thumbnails")
+    PUBLIC_SEARCH_MAX_DISTANCE: float = Field(default=0.6, gt=0, le=0.6)
+    PUBLIC_SEARCH_PRIMARY_DISTANCE: float = Field(default=0.5567551387797269, gt=0, le=0.5567551387797269)
     PREWARM_THUMBNAILS_ON_SEARCH: bool = True
     DRIVE_EMBEDDED_FOLDER_URL: str = "https://drive.google.com/embeddedfolderview?id={folder_id}"
     DRIVE_PUBLIC_FILE_VIEW_URL: str = "https://drive.google.com/file/d/{file_id}/view"

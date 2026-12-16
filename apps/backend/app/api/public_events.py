@@ -15,8 +15,8 @@ from app.api.tenant_context import tenant_id_for_host
 from app.core.config import settings
 from app.db.session import tenant_session
 from app.schemas.requests import PublicSearchRequest
-from app.services.ai_service import get_face_encodings
 from app.services.event_face_store import event_face_store
+from app.services.event_recognition import InvalidSelfie, encode_selfie
 from app.services.image_cache_service import IMAGE_CACHE_HEADERS, image_cache_service
 
 router = APIRouter()
@@ -89,33 +89,35 @@ async def search_public_event_faces(
     if not await run_in_threadpool(event_face_store.is_published_event, tid, event_id):
         raise HTTPException(404, "Event not found")
 
-    start_time = time.time()
+    start_time = time.perf_counter()
     try:
         raw_target = request.target_face.split(",", 1)[1] if "," in request.target_face else request.target_face
         image_data = base64.b64decode(raw_target)
     except Exception:
         raise HTTPException(400, "Invalid Base64 target face string") from None
 
-    target_encodings = await run_in_threadpool(get_face_encodings, image_data)
-    if not target_encodings:
-        raise HTTPException(400, "No face detected in reference photo")
+    try:
+        target_encoding = await run_in_threadpool(encode_selfie, image_data)
+    except InvalidSelfie:
+        raise HTTPException(400, "Envie uma selfie nítida com apenas um rosto bem visível.") from None
 
     search = await run_in_threadpool(
         event_face_store.search_event_faces,
         tid,
         event_id,
-        target_encodings[0],
+        target_encoding,
         request.tolerance,
     )
     if search is None:
         raise HTTPException(404, "Event not found")
     total_photos, event_access_token, matches = search
-    elapsed_ms = int((time.time() - start_time) * 1000)
+    elapsed_ms = int((time.perf_counter() - start_time) * 1000)
 
-    if settings.PREWARM_THUMBNAILS_ON_SEARCH and matches:
+    primary = [match for match in matches if not match["needs_review"]]
+    if settings.PREWARM_THUMBNAILS_ON_SEARCH and primary:
         background_tasks.add_task(
             image_cache_service.enqueue_prewarm,
-            [m["file_id"] for m in matches[:24]],
+            [m["file_id"] for m in primary[:24]],
             event_access_token,
         )
 

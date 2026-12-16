@@ -6,7 +6,7 @@ import { ImageVariant } from "@/lib/tenant-api";
 import { ClientBrandMark } from "@/themes/brand-marks";
 import { CLIENT_THEMES } from "@/themes/registry";
 import { ClientThemeConfig } from "@/themes/types";
-import { springs, staggerFastContainer, staggerItem } from "@/lib/animations";
+import { springs } from "@/lib/animations";
 
 export type ImageUrlBuilder = (
   fileId: string,
@@ -16,6 +16,7 @@ export type ImageUrlBuilder = (
 
 interface SearchResultsGridProps {
   matches: FaceSearchMatch[];
+  review?: boolean;
   onOpenImage: (match: FaceSearchMatch) => void;
   imageUrlBuilder: ImageUrlBuilder;
   theme?: ClientThemeConfig;
@@ -43,7 +44,6 @@ function MatchPhotoCard({
 
   return (
     <motion.div
-      variants={prefersReducedMotion ? undefined : staggerItem}
       whileHover={prefersReducedMotion ? undefined : { y: -3 }}
       whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
       transition={springs.snappy}
@@ -114,6 +114,7 @@ function MatchPhotoCard({
 
 export function SearchResultsGrid({
   matches,
+  review = false,
   onOpenImage,
   imageUrlBuilder,
   theme = CLIENT_THEMES.siqui,
@@ -152,16 +153,11 @@ export function SearchResultsGrid({
         style={{ borderColor: theme.border }}
       >
         <h3 className="text-sm sm:text-base font-medium" style={{ color: theme.ink }}>
-          {matches.length} {matches.length === 1 ? "foto encontrada" : "fotos encontradas"}
+          {review ? "Para conferir" : `${matches.length} ${matches.length === 1 ? "foto encontrada" : "fotos encontradas"}`}
         </h3>
       </div>
 
-      <motion.div
-        variants={prefersReducedMotion ? undefined : staggerFastContainer}
-        initial={prefersReducedMotion ? false : "hidden"}
-        animate="visible"
-        className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4"
-      >
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
         {matches.map((match, index) => (
           <MatchPhotoCard
             key={match.file_id}
@@ -173,7 +169,7 @@ export function SearchResultsGrid({
             theme={theme}
           />
         ))}
-      </motion.div>
+      </div>
     </div>
   );
 }

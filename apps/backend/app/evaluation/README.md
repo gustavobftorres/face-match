@@ -4,7 +4,7 @@ This package compares a baseline and a candidate face-search adapter against a
 local, labeled dataset. Each role declares a fixed production distance threshold
 or an F1 threshold selected on `calibration`. Both thresholds are frozen for
 `test`. These evaluation policies do not change the production face-distance
-threshold in `app/services/ai_service.py`.
+thresholds in `app/services/event_face_store.py`.
 
 ## Run the CLI
 
@@ -38,12 +38,12 @@ Policy settings belong inside `[baseline]` or `[candidate]`, independently:
   `FaceSearchAdapter`, with `1 - distance` scores and a `>=` score comparator.
 - `policy = "production_distance"` defaults to raw distance `threshold = 0.6`.
   Without `factory`, it selects `DlibProductionAdapter`, returning `-distance`
-  scores. The evaluator applies `score > -threshold`, preserving production's
+  scores. The evaluator applies `score > -threshold`, preserving the historical evaluator's
   strict `distance < 0.6` boundary. This adapter requires exactly one reference
   per identity, uses only its first encoded face, and compares it with all
   detected scan faces. Prepare references containing exactly one face.
 
-The example compares production decisions with a recalibrated policy using the
+The example compares historical decisions with a recalibrated policy using the
 same underlying face model. This is a policy comparison, not a model
 improvement; the adapters also differ in reference aggregation when multiple
 faces or references are allowed. No real benchmark result is supplied.
@@ -94,9 +94,8 @@ below illustrates the schema; its paths are placeholders.
 Follow the [Dlib calibration protocol](../../../../docs/dlib-calibration.md)
 and [frozen result](../../../../docs/dlib-calibration-result.md): verify the
 local public LFW data and image hashes, freeze the protocol before inference,
-then calibrate the unchanged production encoder. The selected distance
-`0.5567551387797269` is an experimental result, not a default configuration;
-production retains its existing model and strict `distance < 0.6` policy.
+then calibrate the historical encoder. The event API uses the selected distance
+`0.5567551387797269` to separate primary photos from review photos.
 
 The [threshold replay protocol](../../../../docs/dlib-threshold-replay.md) and
 [replay result](../../../../docs/dlib-threshold-replay-result.md) apply the
@@ -106,6 +105,28 @@ rerun inference or measure new latency. The independent
 and [profiling result](../../../../docs/component-profiling-result.md) diagnose
 encoder stages on a frozen public sample without selecting a threshold. These
 250×250 public timings do not explain private 1000px multi-face workloads.
+
+## Event search
+
+To compare ADR-011 with the historical dlib pipeline, keep the example baseline
+and replace its candidate table with the following configuration.
+
+```toml
+[candidate]
+name = "event-search"
+factory = "app.evaluation.event_search:EventSearchAdapter"
+policy = "production_distance"
+threshold = 0.6
+```
+
+Use one single-person selfie per identity and original event photos as scans.
+The adapter caches reference vectors and scores the closest detected face per
+identity using float32 vectors. The evaluator uses strict distance below 0.6,
+where the API includes equality. Run a second comparison in a fresh output
+directory at 0.5567551387797269 for primary results alone. Report false
+negatives, false positives, no-face counts and errors for both cuts on new
+identities across events. Avoid tuning on those test labels. Scan timings
+include event encoding, which production performs during import.
 
 ## Local manifest
 

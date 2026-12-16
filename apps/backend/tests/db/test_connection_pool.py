@@ -83,7 +83,7 @@ def world(monkeypatch, tmp_path):
         for file_id in (tenant["pub_file"], tenant["closed_file"]):
             cache.save_variant_bytes(file_id, "thumb", jpeg())
     monkeypatch.setattr(public_events, "image_cache_service", cache)
-    monkeypatch.setattr(public_events, "get_face_encodings", lambda _data: [ENCODING])
+    monkeypatch.setattr(public_events, "encode_selfie", lambda _data: ENCODING)
     monkeypatch.setattr(settings, "PREWARM_THUMBNAILS_ON_SEARCH", False)
     app = FastAPI()
     app.add_exception_handler(PoolTimeout, database_pool_exhausted)
@@ -261,3 +261,44 @@ def test_concurrent_requests_stay_within_the_pool_cap(world, monkeypatch):
             sampler.join()
     assert statuses == [200] * 80
     assert 1 <= peak[0] <= 2
+
+
+def test_search_ranks_best_face_per_file_and_keeps_uncertain_candidates(world, monkeypatch):
+    tenant = world["tenants"]["a"]
+    event_id = tenant["published"]
+    with psycopg.connect(ADMIN) as conn:
+        for file_id, distance in (
+            ("group", 0.59),
+            ("possible", 0.58),
+            ("group", 0.54995),
+            ("outside", 0.61),
+            ("first", 0.5499),
+        ):
+            vector = ENCODING.copy()
+            vector[0] += distance
+            conn.execute(
+                "INSERT INTO event_faces (id, tenant_id, event_id, file_id, file_name, encoding) VALUES (%s, %s, %s, %s, 'x.jpg', %s::vector)",
+                (uuid4(), tenant["id"], event_id, file_id, vector_to_pg_literal(vector)),
+            )
+    client = world["client"](tenant["host"])
+    path = f"{V1}/public/events/{event_id}/search"
+    body = {"target_face": "eA=="}
+    matches = client.post(path, json=body).json()["matches"]
+    assert [(match["file_id"], match["needs_review"]) for match in matches] == [
+        (tenant["pub_file"], False),
+        ("first", False),
+        ("group", False),
+        ("possible", True),
+    ]
+    assert matches[1]["confidence"] == matches[2]["confidence"]
+    assert len(client.post(path, json={**body, "tolerance": 0.5}).json()["matches"]) == 1
+    assert client.post(path, json={**body, "tolerance": 0.61}).status_code == 422
+    monkeypatch.setattr(settings, "PUBLIC_SEARCH_MAX_DISTANCE", 0.55)
+    monkeypatch.setattr(settings, "PUBLIC_SEARCH_PRIMARY_DISTANCE", 0.50)
+    strict = client.post(path, json={**body, "tolerance": 0.6}).json()["matches"]
+    assert [(match["file_id"], match["needs_review"]) for match in strict] == [
+        (tenant["pub_file"], False),
+        ("first", True),
+        ("group", True),
+    ]
+    assert len(client.post(path, json={**body, "tolerance": 0.5}).json()["matches"]) == 1

@@ -10,6 +10,7 @@ export interface SearchResponse {
   folder_id: string;
   total_photos: number;
   matches: FaceSearchMatch[];
+  review: FaceSearchMatch[];
   elapsed_ms: number;
 }
 

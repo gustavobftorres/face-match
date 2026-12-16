@@ -1,37 +1,64 @@
-# Deployment Guide (Render)
+# Piloto da Siqui no Cloud Run
 
-Render is one of the easiest ways to deploy a Dockerized application for free.
+O serviço web entrega o site compilado, a busca por selfie e os downloads pela mesma origem HTTPS. A máquina do operador processa as importações com Redis, um worker e um Beat. O PostgreSQL com pgvector guarda a galeria publicada e o trabalho pendente. A API consulta o banco e o Drive mesmo com o worker desligado.
 
-## 1. Create a Render Account
-Go to [render.com](https://render.com) and sign up using your GitHub account.
+## Preparar a imagem
 
-## 2. Create the Web Service
-- Click the **New** button in the top right corner and select **Web Service**.
-- Connect your GitHub account if it isn't already.
-- Find `BernardoBrugg/Drive-Face-Match-Backend` in the list of repositories and click **Connect**.
+Na raiz, use Node 22 e Docker com Buildx. Defina PROJECT_ID, REGION, AR_REPO (repositório Docker no Artifact Registry) e RELEASE (identificador único da versão testada). Construa a partir da mesma revisão usada pelo worker. Configure o Docker para o registro antes do push.
 
-## 3. Configuration
-Fill in the deployment settings:
-- **Name:** Choose a name (e.g., `face-recon-drive-api`)
-- **Region:** Choose the one closest to you (e.g., US East)
-- **Branch:** `main`
-- **Runtime:** **Docker** (This is crucial! Don't select Python, select Docker)
-- **Instance Type:** Free (if available) or whatever tier you want.
+```bash
+(cd apps/frontend && npm ci && VITE_STANDALONE_CLIENT=true npm run build)
+IMAGE="$REGION-docker.pkg.dev/$PROJECT_ID/$AR_REPO/siqui:$RELEASE"
+docker buildx build --platform linux/amd64 --target cloud-run \
+  --build-context web_dist=apps/frontend/dist --load -t "$IMAGE" apps/backend
+gcloud auth configure-docker "$REGION-docker.pkg.dev"
+docker push "$IMAGE"
+```
 
-## 4. Advanced Settings (Crucial)
-Scroll down and click **Advanced**.
-- Change the **Start Command** to: `./start.sh`
+O contexto adicional deve apontar exclusivamente ao dist recém-compilado. O frontend usa caminhos relativos para a API. Deixe VITE_API_URL vazio. O modo de cliente isolado direciona a marca Face Match ao início da Siqui durante o piloto.
 
-### Add Environment Variables:
-Click **Add Environment Variable** and add these (match what you have in your local `.env`):
-- `GOOGLE_CLIENT_ID` (your client ID)
-- `GOOGLE_CLIENT_SECRET` (your secret)
-- `GOOGLE_REDIRECT_URI` (your frontend callback URL)
-- `ALLOWED_ORIGINS` (your frontend base URL, e.g., `https://my-frontend.vercel.app`)
-- *(Do NOT add `REDIS_URL`. The `start.sh` script installs and runs a local Redis server inside the container automatically since you are using a single container).*
+## Preparar banco e serviços
 
-## 5. Deploy!
-Click **Create Web Service**. 
-Render will read the `Dockerfile`, install the C++ libraries for `dlib`, start Redis, the Celery worker and its Beat scheduler, and boot the FastAPI app. For the migration, cutover and rollback sequence, see the [Drive indexing rollout](README.md#drive-indexing-rollout).
+Use o projeto GCP escolhido com faturamento, Cloud Run, Artifact Registry e Secret Manager habilitados. Prepare o repositório Docker regional. Guarde a URL TLS do banco com o papel app_runtime em uma versão do Secret Manager. Defina RUNTIME_SA com o e-mail da conta de execução e DB_SECRET_VERSION com nome e versão numérica do segredo (por exemplo, facematch-runtime-db:1). Conceda a essa conta Secret Accessor sobre esse segredo. [Segredos no Cloud Run](https://docs.cloud.google.com/run/docs/configuring/services/secrets) Aplique migrações e grants com a credencial de operador fora do serviço, conforme a seção 3 de AGENTS.md. Confirme que o álbum autorizado da Siqui está publicado no banco escolhido.
 
-Once the logs say "Application startup complete", copy the URL that Render gives you (e.g., `https://face-recon-drive-api.onrender.com`) and update your frontend's `NEXT_PUBLIC_API_URL` to point to it!
+## Criar o serviço e associar o endereço
+
+Os parâmetros abaixo são iniciais para o piloto. Duas instâncias com até duas requisições simultâneas cada limitam o uso durante o ensaio. Ajuste com as medições de memória, latência e downloads. A franquia e o custo de tráfego dependem da região. O volume de miniaturas tem limite de 256 MiB e volta vazio quando a instância é substituída. [Contrato do contêiner](https://docs.cloud.google.com/run/docs/container-contract) · [Volumes em memória](https://docs.cloud.google.com/run/docs/configuring/services/in-memory-volume-mounts)
+
+```bash
+gcloud run deploy siqui --project "$PROJECT_ID" --region "$REGION" \
+  --image "$IMAGE" --service-account "$RUNTIME_SA" --allow-unauthenticated \
+  --port 8080 --cpu 1 --memory 2Gi --min-instances 0 --max-instances 2 --concurrency 2 \
+  --add-volume mount-path=/mnt/thumbnails,type=in-memory,size-limit=256Mi \
+  --set-secrets "DATABASE_URL=$DB_SECRET_VERSION" \
+  --set-env-vars 'SESSION_COOKIE_SECURE=true,HUB_HOSTS=[],ALLOWED_ORIGINS=[],DB_POOL_MAX_SIZE=4,PREWARM_THUMBNAILS_ON_SEARCH=false,PUBLIC_SEARCH_PRIMARY_DISTANCE=0.50,PUBLIC_SEARCH_MAX_DISTANCE=0.55,THUMBNAIL_CACHE_DIR=/mnt/thumbnails'
+SERVICE_URL=$(gcloud run services describe siqui --project "$PROJECT_ID" --region "$REGION" --format='value(status.url)')
+SIQUI_HOST=${SERVICE_URL#https://}
+```
+
+O serviço aceita visitantes anônimos. A API exige a sessão do administrador para mutações. O frontend e a API têm a mesma origem, portanto a lista de origens CORS pode ficar vazia. O banco resolve o tenant pelo Host exato. Use o UUID da Siqui existente e o e-mail do owner atual para vincular esse endereço com o CLI de operador, preservando a identidade visual e o login.
+
+```bash
+(cd apps/backend && DATABASE_URL="$DATABASE_ADMIN_URL" venv/bin/python -m app.db.provision_tenant \
+  --name Siqui --slug siqui --hostname "$SIQUI_HOST" \
+  --existing-tenant-id "$SIQUI_TENANT_ID" --owner-email "$SIQUI_OWNER_EMAIL")
+curl --fail "$SERVICE_URL/api/v1/tenant/context"
+curl --fail "$SERVICE_URL/api/v1/public/events"
+```
+
+O piloto pode usar o login existente por senha e pasta pública. Para login Google ou pastas privadas, configure o client ID para o backend e o frontend (VITE_GOOGLE_CLIENT_ID no build, se usado pelo painel), o segredo do Google via Secret Manager e GOOGLE_REDIRECT_URI com o caminho /auth/callback nessa origem. Cadastre a origem e o redirect exatos no cliente OAuth.
+
+## Processar um álbum na máquina do operador
+
+Depois de configurar o DATABASE_URL de runtime da mesma base, na pasta apps/backend:
+
+```bash
+docker compose up -d redis
+REDIS_URL=redis://127.0.0.1:6379/0 ./start_worker.sh --concurrency 1 --beat --schedule /tmp/facematch-celerybeat-schedule
+```
+
+Use apenas um Beat. Durante as importações ele consulta o banco a cada cinco segundos. Encerre o worker com Beat ao terminar o lote para permitir que o banco ocioso suspenda o compute. Uma nova importação permanece no PostgreSQL até o worker voltar.
+
+## Aceite antes de enviar o link
+
+Com o worker desligado, acesse o link direto /eventos/<slug> pelo celular, envie uma selfie autorizada, confira a primeira miniatura e baixe o original. Teste o primeiro acesso após inatividade. Verifique o login e uma mutação no painel, o 404 dos endpoints antigos e a negativa de acesso a imagens de outro evento. Reinicie a instância e repita a busca. Ligue o worker, importe pelo painel e confira as contagens. Registre latência, memória e bytes de saída. Verifique a restauração do backup do banco antes da divulgação.

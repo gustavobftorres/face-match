@@ -104,6 +104,19 @@ This document is the authoritative record of business rules, architectural decis
 - **Decision:** The host-aware React Router entry point loads the Business Hub, public event page, client panel and Drive OAuth callback through separate lazy imports. The application shell owns the shared loading status and retains the prepainted tenant canvas across direct navigation and route changes. The public selfie upload path has its own image helpers so its bundle skips the Drive OAuth client.
 - **Routing:** Client aliases and redirects are resolved by the existing router. The panel loads for either `/painel` or `/manage`. A Drive callback loads on its callback route, then navigates to the panel after the exchange. Hub hosts load only their Hub route. Route chunk loading preserves the tenant canvas while the tenant context request is pending.
 
+### ADR-011: Separate selfie and event detection, with ranked review photos
+
+- **Decision:** The public client prepares the selfie locally when selected and only sends it on search. The API uses EXIF-corrected RGB at up to 1000px, HOG without upsampling and one upsampled retry on zero detections. Exactly one detected face is required. Drive workers scan at up to 1000px and revisit larger images at up to 1600px, adding detections with less than half the smaller box covered by any first-pass box. Both paths use the existing 128-D dlib model. Existing indexes stay searchable and gain additional detections on reindex.
+- **Ranking:** Search all faces in the published event by exact Euclidean distance, retaining each file's closest face. The server permits a positive tolerance up to 0.6 inclusive. Below 0.5567551387797269, show results immediately and allow thumbnail prewarming. Flag the remaining accepted files with `needs_review` for an expandable section, excluded from the primary count and prewarming. Confidence is a legacy display score, never a probability.
+- **Rationale:** The [historical replay](docs/dlib-threshold-replay-result.md) reduced false positives at the tighter cut but lost a true match. Preserve the outer range and use the cut only for presentation. The new detector paths need independent measurement on labeled events. Use the [event evaluation adapter](apps/backend/app/evaluation/README.md#event-search) for comparisons.
+
+The Siqui pilot sets PUBLIC_SEARCH_PRIMARY_DISTANCE to 0.50 (exclusive) and PUBLIC_SEARCH_MAX_DISTANCE to 0.55 (inclusive). The server applies the lower of the requested tolerance and its configured maximum. Both thresholds are provisional pending labeled event validation. Other deployments retain the ADR-011 defaults.
+
+### ADR-012: Siqui Cloud Run pilot with operator-hosted indexing
+
+- The Cloud Run web image serves the compiled client and FastAPI on the same HTTPS hostname, registered out-of-band to the existing Siqui tenant. The single-client build links back to the client homepage. The API process performs selfie encoding and authorizes published-event image delivery. Thumbnail files are disposable per-instance cache.
+- The operator machine runs Redis, a worker and one Beat scheduler against the same runtime database during imports. PostgreSQL retains pending work between sessions. Published albums can be searched and downloaded with the operator machine offline. The API entrypoint only starts Uvicorn.
+
 ---
 
 ## 3. Client Onboarding & Operations Runbook

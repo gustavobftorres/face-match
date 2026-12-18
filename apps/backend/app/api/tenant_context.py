@@ -66,19 +66,35 @@ def get_tenant_context(request: Request, tenant_id=Depends(tenant_id_for_host)):
             """SELECT t.name, t.slug,
                       b.logo_png IS NOT NULL, b.logo_url,
                       b.colors, b.theme_version, b.palette,
-                      b.theme_key, b.tagline, b.instagram_url
+                      b.theme_key, b.tagline, b.instagram_url,
+                      b.category, b.listed_on_hub
                FROM tenants t LEFT JOIN tenant_branding b ON b.tenant_id = t.id
                WHERE t.id = %s AND t.status = 'active'""",
             (tenant_id,),
         ).fetchone()
     if row is None:
         raise HTTPException(404, "Tenant not found")
-    name, slug, has_logo, legacy_logo_url, colors, theme_version, palette, theme_key, tagline, instagram_url = row
+    (
+        name,
+        slug,
+        has_logo,
+        legacy_logo_url,
+        colors,
+        theme_version,
+        palette,
+        theme_key,
+        tagline,
+        instagram_url,
+        category,
+        listed_on_hub,
+    ) = row
     logo_url = f"/api/v1/tenant/logo/{logo_token(tenant_id, theme_version)}.png" if has_logo else legacy_logo_url
     return {
         "name": name,
         "slug": slug,
         "theme_key": theme_key or "custom",
+        "category": category or "comunidades",
+        "listed_on_hub": True if listed_on_hub is None else bool(listed_on_hub),
         "tagline": tagline,
         "instagram_url": instagram_url,
         "hub_url": build_hub_url(request),

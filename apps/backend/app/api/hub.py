@@ -1,11 +1,19 @@
-from fastapi import APIRouter, HTTPException, Request
+import re
+
+import psycopg
+from fastapi import APIRouter, HTTPException, Query, Request
 
 from app.api.tenant_context import extract_host_and_port
 from app.core.config import settings
 from app.db.pool import pooled_connection
+from app.db.provision_tenant import RESERVED_SLUGS
+from app.schemas.requests import HubSignupRequest
 from app.services.branding import logo_token
+from app.services.password_service import hash_password
 
 router = APIRouter()
+_EMAIL = re.compile(r'^[^@\s,;<>()\[\]\\"]{1,64}@[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?\.[a-z]{2,}$')
+VALID_CATEGORIES = frozenset({"esportes", "festas", "comunidades", "corporativo"})
 
 
 def fetch_hub_client_rows():
@@ -27,10 +35,12 @@ def build_client_origin(request: Request, slug: str, primary_hostname: str | Non
 
 
 @router.get("/hub/clients")
-def list_hub_clients(request: Request):
+def list_hub_clients(request: Request, category: str | None = Query(default=None)):
     hostname, _ = extract_host_and_port(request)
     if not settings.is_hub_host(hostname):
         raise HTTPException(404, "Not found")
+    if category is not None and category not in VALID_CATEGORIES:
+        raise HTTPException(422, "Invalid category")
     rows = fetch_hub_client_rows()
     clients = []
     for row in rows:
@@ -48,7 +58,10 @@ def list_hub_clients(request: Request):
             has_logo,
             published_event_count,
             recent_events,
-        ) = row
+        ) = row[:13]
+        client_category = row[13] if len(row) > 13 and row[13] else "comunidades"
+        if category and client_category != category:
+            continue
         target_host, client_url = build_client_origin(request, slug, primary_hostname)
         logo_url = f"{client_url}/api/v1/tenant/logo/{logo_token(tid, theme_version or 1)}.png" if has_logo else None
         formatted_events = [
@@ -61,6 +74,7 @@ def list_hub_clients(request: Request):
                 "faces_count": item.get("faces_count", 0),
                 "index_status": item.get("index_status", "idle"),
                 "indexed_at": item.get("indexed_at"),
+                "delivery_mode": item.get("delivery_mode", "free"),
                 "url": f"{client_url}/eventos/{item['slug']}",
             }
             for item in (recent_events or [])
@@ -73,6 +87,7 @@ def list_hub_clients(request: Request):
                 "hostname": target_host,
                 "url": client_url,
                 "theme_key": theme_key or "custom",
+                "category": client_category,
                 "tagline": tagline,
                 "instagram_url": instagram_url,
                 "branding": {
@@ -86,3 +101,55 @@ def list_hub_clients(request: Request):
             }
         )
     return {"clients": clients}
+
+
+@router.post("/hub/signup", status_code=201)
+def hub_signup(body: HubSignupRequest, request: Request):
+    hostname, _ = extract_host_and_port(request)
+    if not settings.is_hub_host(hostname):
+        raise HTTPException(404, "Not found")
+    clean_name = body.name.strip()
+    if len(clean_name) < 2:
+        raise HTTPException(422, "Nome da marca muito curto.")
+    clean_slug = body.slug.strip().lower()
+    if clean_slug in RESERVED_SLUGS:
+        raise HTTPException(422, "Este endereço é reservado. Escolha outro slug.")
+    clean_email = body.owner_email.strip().lower()
+    if not _EMAIL.fullmatch(clean_email):
+        raise HTTPException(422, "Informe um e-mail válido.")
+
+    target_host, client_url = build_client_origin(request, clean_slug, None)
+    password_hash = hash_password(body.password)
+
+    try:
+        with pooled_connection(settings.DATABASE_URL) as conn:
+            with conn.transaction():
+                row = conn.execute(
+                    "SELECT public.register_self_service_tenant(%s, %s, %s, %s, %s, %s, %s)",
+                    (
+                        clean_name,
+                        clean_slug,
+                        target_host,
+                        clean_email,
+                        password_hash,
+                        body.category,
+                        body.listed_on_hub,
+                    ),
+                ).fetchone()
+    except psycopg.errors.UniqueViolation as exc:
+        detail = str(exc)
+        if "email" in detail:
+            raise HTTPException(409, "Este e-mail já está cadastrado.") from None
+        raise HTTPException(409, "Este endereço (slug) já está em uso.") from None
+
+    tenant_id = str(row[0])
+    return {
+        "tenant_id": tenant_id,
+        "name": clean_name,
+        "slug": clean_slug,
+        "hostname": target_host,
+        "category": body.category,
+        "listed_on_hub": body.listed_on_hub,
+        "url": client_url,
+        "panel_url": f"{client_url}/painel",
+    }

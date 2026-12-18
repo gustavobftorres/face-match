@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     HUB_HOSTS: list[str] = ["localhost", "127.0.0.1"]
     SESSION_COOKIE_SECURE: bool = True
     THUMBNAIL_CACHE_DIR: str = str(BACKEND_ROOT / ".cache" / "thumbnails")
+    LOCAL_STORAGE_DIR: str = str(BACKEND_ROOT / ".cache" / "media")
+    STORAGE_BACKEND: str = "local"
+    PAYMENT_GATEWAY_MODE: str = "mock"
+    PLATFORM_FEE_RATE: float = Field(default=0.10, ge=0.0, le=0.5)
     PUBLIC_SEARCH_MAX_DISTANCE: float = Field(default=0.6, gt=0, le=0.6)
     PUBLIC_SEARCH_PRIMARY_DISTANCE: float = Field(default=0.5567551387797269, gt=0, le=0.5567551387797269)
     PREWARM_THUMBNAILS_ON_SEARCH: bool = True

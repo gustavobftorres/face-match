@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowRight, Search } from "lucide-react";
+import { ArrowRight, Search, ShieldCheck, ShoppingBag } from "lucide-react";
 import { toast } from "sonner";
 import {
   ApiError,
+  calculateCartPricing,
+  formatBrl,
   getPublicEventImageUrl,
-  groupSearchResults,
   getTenant,
+  groupSearchResults,
   listPublicEvents,
   PublicEvent,
   searchPublicEventFaces,
@@ -19,12 +21,26 @@ import { inferClientSlugFromHost } from "@/lib/host";
 import { resolveEventSelection } from "@/lib/event-selection";
 import { resolveClientTheme, resolveThemeByKey } from "@/themes/registry";
 import { fadeInUp } from "@/lib/animations";
+import { AlbumPreviewStrip } from "@/app/components/album-preview-strip";
 import { SelfieUploader } from "@/app/components/selfie-uploader";
 import { SearchResultsPanel } from "@/app/components/search-results-panel";
 import { ImageDetailModal } from "@/app/components/image-detail-modal";
+import { CartCheckoutModal } from "@/app/components/cart-checkout-modal";
 import { ClientShell } from "./components/client-shell";
 import { ClientHero } from "./components/client-hero";
 import { EventSelector } from "./components/event-selector";
+
+const MAX_SELFIES = 3;
+
+function readSavedGrants(eventId: string): Record<string, string> {
+  if (typeof sessionStorage === "undefined") return {};
+  try {
+    const raw = sessionStorage.getItem(`fm_grants:${eventId}`);
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
 
 export default function ClientHubPage() {
   const { eventSlug } = useParams();
@@ -38,14 +54,18 @@ export default function ClientHubPage() {
   const [tenant, setTenant] = useState<Tenant | null>(null);
   const [events, setEvents] = useState<PublicEvent[]>([]);
   const [selectedEvent, setSelectedEvent] = useState<PublicEvent | null>(null);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [consentAccepted, setConsentAccepted] = useState(true);
   const [isSearching, setIsSearching] = useState(false);
   const [searchResponse, setSearchResponse] = useState<SearchResponse | null>(null);
   const [activeModalImage, setActiveModalImage] = useState<FaceSearchMatch | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [linkedEventUnavailable, setLinkedEventUnavailable] = useState(false);
-  const preparedSelfie = useRef<Promise<string | null> | null>(null);
+  const [cartIds, setCartIds] = useState<string[]>([]);
+  const [unlockedGrants, setUnlockedGrants] = useState<Record<string, string>>({});
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const preparedSelfies = useRef<Map<File, Promise<string | null>>>(new Map());
   const searchRequestRef = useRef(0);
   const selectedEventIdRef = useRef<string | null>(null);
 
@@ -67,6 +87,8 @@ export default function ClientHubPage() {
       if (selectedEventIdRef.current !== nextId) {
         selectedEventIdRef.current = nextId;
         invalidateSearch();
+        setCartIds([]);
+        setUnlockedGrants(nextId ? readSavedGrants(nextId) : {});
       }
       setSelectedEvent(eventItem);
     },
@@ -116,15 +138,34 @@ export default function ClientHubPage() {
     }
   };
 
-  const handleFilePicked = (file: File | null) => {
+  const handleAddFiles = (incoming: File[]) => {
     invalidateSearch();
-    preparedSelfie.current = file ? resizeImageForUpload(file).catch(() => null) : null;
-    setSelectedFile(file);
-    if (file) {
-      setTimeout(() => {
-        studioRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      }, 100);
-    }
+    setSelectedFiles((prev) => {
+      const room = Math.max(0, MAX_SELFIES - prev.length);
+      const accepted = incoming.slice(0, room);
+      if (incoming.length > room) {
+        toast.info(`Você pode enviar até ${MAX_SELFIES} selfies por busca.`);
+      }
+      for (const file of accepted) {
+        preparedSelfies.current.set(
+          file,
+          resizeImageForUpload(file).catch(() => null)
+        );
+      }
+      return [...prev, ...accepted];
+    });
+    setTimeout(() => {
+      studioRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }, 100);
+  };
+
+  const handleRemoveFile = (index: number) => {
+    invalidateSearch();
+    setSelectedFiles((prev) => {
+      const removed = prev[index];
+      if (removed) preparedSelfies.current.delete(removed);
+      return prev.filter((_, i) => i !== index);
+    });
   };
 
   const handleSearch = async () => {
@@ -132,8 +173,12 @@ export default function ClientHubPage() {
       toast.error("Selecione um evento primeiro");
       return;
     }
-    if (!selectedFile) {
+    if (selectedFiles.length === 0) {
       toast.error("Envie uma selfie primeiro");
+      return;
+    }
+    if (!consentAccepted) {
+      toast.error("Confirme o consentimento LGPD antes de buscar.");
       return;
     }
     searchRequestRef.current += 1;
@@ -142,10 +187,15 @@ export default function ClientHubPage() {
     setIsSearching(true);
     setSearchResponse(null);
     try {
-      const resized = await preparedSelfie.current;
-      if (!resized) throw new Error("Não foi possível ler a selfie. Escolha outra imagem.");
+      const encodedList = await Promise.all(
+        selectedFiles.map((file) => preparedSelfies.current.get(file) ?? resizeImageForUpload(file).catch(() => null))
+      );
+      const validFaces = encodedList.filter((item): item is string => Boolean(item));
+      if (validFaces.length !== selectedFiles.length) {
+        throw new Error("Não foi possível ler uma das selfies. Escolha outra imagem.");
+      }
       if (!isCurrent()) return;
-      const result = await searchPublicEventFaces(selectedEvent.id, resized);
+      const result = await searchPublicEventFaces(selectedEvent.id, validFaces, 0.6, true);
       if (!isCurrent()) return;
       const normalized = groupSearchResults(result);
       setSearchResponse(normalized);
@@ -170,12 +220,68 @@ export default function ClientHubPage() {
   };
 
   const resultsEventId = searchResponse?.folder_id ?? null;
+  const isPaidEvent = selectedEvent?.delivery_mode === "paid";
+  const cartSet = useMemo(() => new Set(cartIds), [cartIds]);
+  const unlockedSet = useMemo(() => new Set(Object.keys(unlockedGrants)), [unlockedGrants]);
+
+  const toggleCart = useCallback(
+    (fileId: string) => {
+      if (unlockedGrants[fileId]) return;
+      setCartIds((prev) => (prev.includes(fileId) ? prev.filter((id) => id !== fileId) : [...prev, fileId]));
+    },
+    [unlockedGrants]
+  );
+
+  const handleUnlocked = useCallback(
+    (fileIds: string[], grantToken: string) => {
+      setUnlockedGrants((prev) => {
+        const next = { ...prev };
+        for (const fid of fileIds) {
+          next[fid] = grantToken;
+        }
+        if (selectedEvent?.id && typeof sessionStorage !== "undefined") {
+          try {
+            sessionStorage.setItem(`fm_grants:${selectedEvent.id}`, JSON.stringify(next));
+          } catch {
+            return next;
+          }
+        }
+        return next;
+      });
+      setCartIds((prev) => prev.filter((id) => !fileIds.includes(id)));
+    },
+    [selectedEvent?.id]
+  );
+
+  const allMatchesById = useMemo(() => {
+    const map = new Map<string, FaceSearchMatch>();
+    for (const item of searchResponse?.matches || []) map.set(item.file_id, item);
+    for (const item of searchResponse?.review || []) map.set(item.file_id, item);
+    return map;
+  }, [searchResponse]);
+
+  const selectedCartMatches = useMemo(
+    () => cartIds.map((id) => allMatchesById.get(id)).filter((item): item is FaceSearchMatch => Boolean(item)),
+    [cartIds, allMatchesById]
+  );
+
+  const cartSummary = useMemo(
+    () =>
+      calculateCartPricing(
+        selectedCartMatches.length,
+        selectedEvent?.price_per_photo_cents || 0,
+        selectedEvent?.bundle_pricing || []
+      ),
+    [selectedCartMatches.length, selectedEvent?.price_per_photo_cents, selectedEvent?.bundle_pricing]
+  );
+
   const imageUrlBuilder = useCallback(
     (fileId: string, variant: "thumb" | "preview" | "full" = "thumb", download = false) => {
       if (!resultsEventId) return "";
-      return getPublicEventImageUrl(resultsEventId, fileId, variant, download);
+      const grant = variant === "full" ? unlockedGrants[fileId] : undefined;
+      return getPublicEventImageUrl(resultsEventId, fileId, variant, download, grant);
     },
-    [resultsEventId]
+    [resultsEventId, unlockedGrants]
   );
 
   if (notFound) {
@@ -244,7 +350,23 @@ export default function ClientHubPage() {
                   />
                 </div>
               </div>
+              {selectedEvent && isPaidEvent && (
+                <div
+                  className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium shrink-0"
+                  style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg, color: theme.ink }}
+                >
+                  <ShoppingBag className="h-3.5 w-3.5" style={{ color: theme.primary }} />
+                  <span>{formatBrl(selectedEvent.price_per_photo_cents || 0)} / foto</span>
+                  {(selectedEvent.bundle_pricing?.length || 0) > 0 && (
+                    <span style={{ color: theme.inkMuted }}>· pacotes com desconto</span>
+                  )}
+                </div>
+              )}
             </div>
+
+            {selectedEvent && (
+              <AlbumPreviewStrip key={selectedEvent.id} event={selectedEvent} theme={theme} />
+            )}
 
             <div className="grid grid-cols-1 lg:grid-cols-12">
               <div
@@ -282,53 +404,112 @@ export default function ClientHubPage() {
                   )}
 
                   <SelfieUploader
-                    selectedFile={selectedFile}
-                    onFileSelected={handleFilePicked}
+                    selectedFiles={selectedFiles}
+                    onAddFiles={handleAddFiles}
+                    onRemoveFile={handleRemoveFile}
                     isSearching={isSearching}
                     fileInputRef={fileInputRef}
                     cameraInputRef={cameraInputRef}
                     theme={theme}
                   />
+
+                  <label
+                    className="flex items-start gap-2.5 rounded-xl border p-3 cursor-pointer"
+                    style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={consentAccepted}
+                      onChange={(e) => setConsentAccepted(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 shrink-0"
+                    />
+                    <span className="text-[11px] leading-relaxed" style={{ color: theme.inkMuted }}>
+                      <strong style={{ color: theme.ink }}>Consentimento LGPD:</strong> autorizo o uso temporário da
+                      minha selfie apenas para localizar minhas fotos neste evento. A selfie não é armazenada.
+                    </span>
+                  </label>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => void handleSearch()}
-                  disabled={!selectedEvent || !selectedFile || isSearching}
-                  className={`w-full h-12 px-6 inline-flex items-center justify-between text-sm font-medium transition-opacity disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed ${theme.buttonRadiusClass}`}
-                  style={{
-                    backgroundColor: selectedEvent && selectedFile ? theme.primary : theme.ink,
-                    color: theme.primaryText,
-                  }}
-                >
-                  {isSearching ? (
-                    <span className="flex items-center justify-center w-full gap-2">
-                      <span className="h-4 w-4 rounded-full border-2 border-white border-t-transparent animate-spin" />
-                      <span>Buscando...</span>
-                    </span>
-                  ) : (
-                    <>
-                      <span className="flex items-center gap-2">
-                        <Search className="h-4 w-4" />
-                        <span>Buscar fotos</span>
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleSearch()}
+                    disabled={!selectedEvent || selectedFiles.length === 0 || !consentAccepted || isSearching}
+                    className={`w-full h-12 px-6 inline-flex items-center justify-between text-sm font-medium transition-opacity disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed ${theme.buttonRadiusClass}`}
+                    style={{
+                      backgroundColor:
+                        selectedEvent && selectedFiles.length > 0 && consentAccepted ? theme.primary : theme.ink,
+                      color: theme.primaryText,
+                    }}
+                  >
+                    {isSearching ? (
+                      <span className="flex items-center justify-center w-full gap-2">
+                        <span className="h-4 w-4 rounded-full border-2 border-white border-t-transparent animate-spin" />
+                        <span>Buscando...</span>
                       </span>
-                      <ArrowRight className="h-4 w-4" />
-                    </>
-                  )}
-                </button>
+                    ) : (
+                      <>
+                        <span className="flex items-center gap-2">
+                          <Search className="h-4 w-4" />
+                          <span>
+                            {selectedFiles.length > 1
+                              ? `Buscar com ${selectedFiles.length} fotos`
+                              : "Buscar fotos"}
+                          </span>
+                        </span>
+                        <ArrowRight className="h-4 w-4" />
+                      </>
+                    )}
+                  </button>
+                  <p className="flex items-center justify-center gap-1.5 text-[11px]" style={{ color: theme.inkMuted }}>
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <span>Busca privada sem login · selfie descartada após o resultado</span>
+                  </p>
+                </div>
               </div>
 
               <div
                 ref={resultsRef}
-                className="lg:col-span-7 p-4 sm:p-7"
+                className="lg:col-span-7 p-4 sm:p-7 space-y-4"
                 style={{ backgroundColor: theme.surfaceBg }}
               >
+                {isPaidEvent && selectedCartMatches.length > 0 && (
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5"
+                    style={{ borderColor: theme.primary, backgroundColor: theme.canvasBg }}
+                  >
+                    <div className="text-xs sm:text-sm">
+                      <p className="font-semibold" style={{ color: theme.ink }}>
+                        {selectedCartMatches.length}{" "}
+                        {selectedCartMatches.length === 1 ? "foto selecionada" : "fotos selecionadas"} ·{" "}
+                        {formatBrl(cartSummary.total)}
+                      </p>
+                      <p className="text-[11px]" style={{ color: theme.inkMuted }}>
+                        Inclui taxa de serviço · liberação instantânea em alta sem marca d&apos;água
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setCheckoutOpen(true)}
+                      className={`inline-flex items-center gap-1.5 h-9 px-4 text-xs font-medium cursor-pointer ${theme.buttonRadiusClass}`}
+                      style={{ backgroundColor: theme.primary, color: theme.primaryText }}
+                    >
+                      <ShoppingBag className="h-3.5 w-3.5" />
+                      <span>Finalizar Pix</span>
+                    </button>
+                  </div>
+                )}
+
                 <SearchResultsPanel
                   isSearching={isSearching}
                   searchResponse={searchResponse}
                   onOpenImage={(match) => setActiveModalImage(match)}
                   imageUrlBuilder={imageUrlBuilder}
                   theme={theme}
+                  isPaidEvent={isPaidEvent}
+                  cartIds={cartSet}
+                  unlockedIds={unlockedSet}
+                  onToggleCart={toggleCart}
                 />
               </div>
             </div>
@@ -338,10 +519,29 @@ export default function ClientHubPage() {
 
       <ImageDetailModal
         match={activeModalImage}
+        eventId={resultsEventId}
         onClose={() => setActiveModalImage(null)}
         imageUrlBuilder={imageUrlBuilder}
         theme={theme}
+        isPaidEvent={isPaidEvent}
+        inCart={Boolean(activeModalImage && cartSet.has(activeModalImage.file_id))}
+        isUnlocked={Boolean(activeModalImage && unlockedSet.has(activeModalImage.file_id))}
+        onToggleCart={toggleCart}
       />
+
+      {selectedEvent && isPaidEvent && (
+        <CartCheckoutModal
+          open={checkoutOpen}
+          eventId={selectedEvent.id}
+          eventName={selectedEvent.name}
+          unitPriceCents={selectedEvent.price_per_photo_cents || 0}
+          bundlePricing={selectedEvent.bundle_pricing || []}
+          selectedMatches={selectedCartMatches}
+          theme={theme}
+          onClose={() => setCheckoutOpen(false)}
+          onUnlocked={handleUnlocked}
+        />
+      )}
     </ClientShell>
   );
 }

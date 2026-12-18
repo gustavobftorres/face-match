@@ -36,4 +36,10 @@ Predefined WCAG-AA-verified tenant palettes (`violet`, `ocean`, `forest`, `sunse
 ### `brand_palette.py`
 Custom tenant colors: `normalize_colors` (exact six keys, lowercase `#rrggbb`, text contrast ≥ 4.5:1 on `background` and `surface`, raises `InvalidColors`) and `suggest_palette` (hue-bucketed extraction of the logo's saturated colors; picks the most saturated readable hue as `primary`, the most vivid other hue as `accent`, the darkest remaining as `secondary`, darkens buttons until white text reaches 4.5:1, and tints `background`/`text` from the primary hue; monochrome logos fall back to a neutral palette).
 
+### `storage_service.py`
+Pluggable media storage (`StorageBackend` protocol with `LocalDiskStorage` default under `LOCAL_STORAGE_DIR` and path-traversal guards), tenant/event key builder (`build_storage_key`), JPEG variant resizing (`render_jpeg_variant`), and server-side Pillow diagonal watermarking (`apply_watermark`).
+
+### `payment_gateway.py`
+Progressive bundle normalization (`normalize_bundle_pricing`), order subtotal + platform fee calculation (`calculate_order_pricing`), and pluggable `PaymentGateway` interface with `MockPaymentGateway` for local end-to-end Pix checkout testing.
+
 The Siqui pilot sets PUBLIC_SEARCH_PRIMARY_DISTANCE to 0.50 (exclusive) and PUBLIC_SEARCH_MAX_DISTANCE to 0.55 (inclusive). The server applies the lower of the requested tolerance and its configured maximum. Both thresholds are provisional pending labeled event validation. Other deployments retain the ADR-011 defaults.

@@ -10,6 +10,7 @@ from app.core.celery_app import celery_app
 from app.services import drive_index_store
 from app.services.drive_index_store import MAX_ATTEMPTS, RunKey
 from app.services.drive_service import download_drive_file
+from app.services.event_face_store import event_face_store
 from app.services.event_recognition import encode_event_photo
 
 logger = logging.getLogger(__name__)
@@ -74,3 +75,10 @@ def index_event_drive_file(tenant_id: str, event_id: str, run_id: str, file_id: 
     drive_index_store.complete_file(
         key, file_id, lease_token, encodings=encodings, error_code=error_code, retry_delay=retry_delay
     )
+
+
+@celery_app.task(name="events.purge_expired_events", ignore_result=True)
+def purge_expired_events():
+    for tid, event_id in event_face_store.list_expired_events():
+        removed = event_face_store.purge_expired_event(tid, event_id)
+        logger.info("Purged %d expired face vector(s) for event %s", removed, event_id)

@@ -47,7 +47,12 @@ celery_app.conf.update(
             "task": "events.reconcile_drive_index",
             "schedule": 5.0,
             "options": {"expires": 30},
-        }
+        },
+        "purge-expired-event-vectors": {
+            "task": "events.purge_expired_events",
+            "schedule": 3600.0,
+            "options": {"expires": 600},
+        },
     },
     task_serializer="json",
     accept_content=["json"],

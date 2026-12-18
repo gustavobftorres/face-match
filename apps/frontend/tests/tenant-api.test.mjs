@@ -146,3 +146,71 @@ test('public results keep the server ranking and separate review photos without 
   assert.equal(onlyReview.matches.length, 0);
   assert.equal(onlyReview.review.length, 1);
 });
+
+test('multi-selfie search, LGPD removal, hub signup, orders, grants, and direct uploads work as expected', async () => {
+  globalThis.document = { cookie: 'fm_csrf=local-csrf' };
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push([url, options]);
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+
+  await api.getHubClients('esportes');
+  await api.signupHubTenant({
+    name: 'Ilha Run',
+    slug: 'ilha-run',
+    owner_email: 'run@example.com',
+    password: 'password123',
+    category: 'esportes',
+    listed_on_hub: true,
+  });
+  await api.searchPublicEventFaces('ev-2', ['data:image/jpeg;base64,AAA', 'data:image/jpeg;base64,BBB'], 0.6, true);
+  await api.requestPhotoRemoval('ev-2', { file_id: 'f1', requester_contact: 'a@b.com', reason: 'Privacidade' });
+  await api.createPublicOrder('ev-2', { file_ids: ['f1', 'f2'], buyer_email: 'a@b.com', fee_passed_to_buyer: true });
+  await api.confirmMockOrder('ev-2', 'ord-1');
+  await api.uploadAdminEventPhotos('ev-2', [new File(['jpg'], 'foto.jpg', { type: 'image/jpeg' })]);
+  await api.deleteAdminEventPhoto('ev-2', 'f1');
+  await api.resolveAdminRemovalRequest('ev-2', 'req-1', 'remove_photo');
+
+  assert.equal(calls[0][0], '/api/v1/hub/clients?category=esportes');
+  assert.equal(calls[1][0], '/api/v1/hub/signup');
+  assert.equal(calls[1][1].method, 'POST');
+  assert.deepEqual(JSON.parse(calls[2][1].body), {
+    target_faces: ['AAA', 'BBB'],
+    tolerance: 0.6,
+    consent_accepted: true,
+  });
+  assert.equal(calls[3][0], '/api/v1/public/events/ev-2/removal-requests');
+  assert.equal(calls[4][0], '/api/v1/public/events/ev-2/orders');
+  assert.equal(calls[5][0], '/api/v1/public/events/ev-2/orders/ord-1/confirm-mock');
+  assert.equal(calls[6][0], '/api/v1/admin/events/ev-2/photos');
+  assert.equal(calls[6][1].headers['X-CSRF-Token'], 'local-csrf');
+  assert.equal(calls[6][1].body.getAll('files').length, 1);
+  assert.equal(calls[7][0], '/api/v1/admin/events/ev-2/photos/f1');
+  assert.equal(calls[7][1].method, 'DELETE');
+  assert.equal(calls[7][1].headers['X-CSRF-Token'], 'local-csrf');
+  assert.equal(calls[8][0], '/api/v1/admin/events/ev-2/removal-requests/req-1/resolve');
+  assert.equal(calls[8][1].headers['X-CSRF-Token'], 'local-csrf');
+
+  assert.equal(
+    api.getPublicEventImageUrl('ev-2', 'f1', 'full', true, 'tok-99'),
+    '/api/v1/public/events/ev-2/images/f1?size=full&download=true&grant=tok-99'
+  );
+
+  const pricing = api.calculateCartPricing(
+    5,
+    1500,
+    [
+      { min_qty: 3, unit_price_cents: 1200 },
+      { min_qty: 5, unit_price_cents: 1000 },
+    ],
+    0.1,
+    true
+  );
+  assert.deepEqual(pricing, {
+    effectiveUnit: 1000,
+    subtotal: 5000,
+    platformFee: 500,
+    total: 5500,
+  });
+});

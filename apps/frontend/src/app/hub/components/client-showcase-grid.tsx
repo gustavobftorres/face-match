@@ -1,10 +1,17 @@
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowUpRight } from "lucide-react";
-import { HubClient } from "@/lib/tenant-api";
+import { HubClient, TenantCategory } from "@/lib/tenant-api";
 import { resolveClientTheme } from "@/themes/registry";
 import { ClientLogo } from "@/themes/brand-marks";
 import { navigateWithTransition, prefetchOrigin } from "@/components/layout/domain-transition";
 import { springs, staggerContainer, staggerItem } from "@/lib/animations";
+
+const CATEGORY_LABELS: Record<TenantCategory, string> = {
+  festas: "Festas",
+  esportes: "Esportes",
+  comunidades: "Comunidades",
+  corporativo: "Corporativo",
+};
 
 export function ClientShowcaseGrid({
   clients,
@@ -42,6 +49,7 @@ export function ClientShowcaseGrid({
       {clients.map((client) => {
         const theme = resolveClientTheme(client);
         const totalPhotos = client.recent_events.reduce((acc, ev) => acc + (ev.photo_count || 0), 0);
+        const categoryLabel = client.category ? CATEGORY_LABELS[client.category] : null;
         const statusLine =
           client.published_event_count > 0
             ? `${client.published_event_count} ${client.published_event_count === 1 ? "álbum" : "álbuns"}${
@@ -62,11 +70,17 @@ export function ClientShowcaseGrid({
             onClick={(event) => navigateWithTransition(event, client.url, theme.canvasBg)}
             className="group relative flex flex-col items-center justify-between text-center rounded-[28px] border border-[#211E1D]/10 bg-white px-6 py-8 shadow-[0_24px_70px_-34px_rgba(33,30,29,0.16)] hover:border-[#211E1D]/24 transition-colors"
           >
+            {categoryLabel && (
+              <span className="absolute top-4 left-4 inline-flex items-center rounded-full bg-[#FCF9F2] border border-[#211E1D]/10 px-2.5 py-0.5 text-[10px] font-medium text-[#6E675F]">
+                {categoryLabel}
+              </span>
+            )}
+
             <span className="absolute top-4 right-4 inline-flex h-8 w-8 items-center justify-center rounded-full text-[#6E675F] group-hover:text-[#211E1D] group-hover:bg-[#FCF9F2] transition-colors">
               <ArrowUpRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
             </span>
 
-            <div className="flex h-24 w-24 items-center justify-center mb-4 transition-transform duration-200 group-hover:scale-[1.04]">
+            <div className="flex h-24 w-24 items-center justify-center mb-4 mt-2 transition-transform duration-200 group-hover:scale-[1.04]">
               <ClientLogo
                 slug={client.slug}
                 logoUrl={client.branding.logo_url}

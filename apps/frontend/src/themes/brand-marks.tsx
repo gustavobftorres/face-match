@@ -107,23 +107,6 @@ export function AnyClubHorizon({ className = "", colors = ANYCLUB_HORIZON_COLORS
   );
 }
 
-export function ApogeeFooterRule({ className = "", theme }: { className?: string; theme: ClientThemeConfig }) {
-  return (
-    <div className={`w-full border-t ${className}`} style={{ borderColor: theme.border }}>
-      <div
-        className="mx-auto max-w-6xl px-4 sm:px-6 py-6 flex items-center justify-between text-xs font-mono"
-        style={{ color: theme.inkMuted }}
-      >
-        <span className="flex items-center gap-2 font-medium" style={{ color: theme.ink }}>
-          <ClientLogo slug="apogee" size={20} />
-          APOGEE
-        </span>
-        <span>FLORIANÓPOLIS</span>
-      </div>
-    </div>
-  );
-}
-
 export function ClientFooterBand({ theme }: { theme: ClientThemeConfig }) {
   const motif = theme.motifPalette;
   if (theme.key === "siqui") {
@@ -132,15 +115,5 @@ export function ClientFooterBand({ theme }: { theme: ClientThemeConfig }) {
   if (theme.key === "anyclub") {
     return <AnyClubHorizon colors={[motif[0], motif[1], motif[3]]} />;
   }
-  if (theme.key === "apogee") {
-    return <ApogeeFooterRule theme={theme} />;
-  }
-  return (
-    <div
-      className="w-full border-t py-6 text-center text-xs"
-      style={{ borderColor: theme.border, color: theme.inkMuted }}
-    >
-      {theme.footerLine}
-    </div>
-  );
+  return null;
 }

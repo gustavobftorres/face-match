@@ -101,6 +101,14 @@ An empty URL raises with the same runbook hint. The API lifespan (`app/main.py`)
 
 Migration `007` adds FORCE RLS tables for runs, listed files and staged vectors. Composite foreign keys follow tenant, event, run and Drive file ownership. A partial unique index gives each event a single current run. The `list_drive_index_work()` function only returns tenant, event and run IDs plus a cleanup flag. The reconciler reserves and cleans up work in tenant-scoped sessions.
 
+## Migration 008 — Local Platform Evolution (LGPD, Analytics, Hub Signup, Media Storage & Paid Orders)
+
+Migration `008_local_platform_evolution.sql` adds:
+- `category` and `listed_on_hub` on `tenant_branding` (and updates `list_public_hub_clients()` to return `category` and exclude unlisted tenants).
+- `delivery_mode`, `watermark_enabled`, `price_per_photo_cents`, `bundle_pricing`, `retention_days`, `expires_at`, `search_count`, `zero_result_count`, and `download_count` on `events`.
+- FORCE RLS tenant tables `event_photos`, `photo_removal_requests`, `orders`, `order_items`, and `download_grants`.
+- `SECURITY DEFINER` functions `public.register_self_service_tenant(...)` (self-service Hub signup without granting `app_runtime` direct write privileges on `tenants`/`tenant_domains`/`tenant_memberships`) and `public.list_expired_events()` (bounded expired-event discovery for LGPD purge).
+
 ## Runtime role grants
 
 `python -m app.db.provision_context <runtime-role>` (run with the migration-owner URL) is authoritative and idempotent. In one transaction it first revokes everything the role directly holds in schema `public` (all tables and their column privileges, all sequences, all routines, and the schema itself), then grants exactly what the application code uses:
@@ -109,15 +117,20 @@ Migration `007` adds FORCE RLS tables for runs, listed files and staged vectors.
 |---|---|
 | schema `public` | USAGE (no CREATE) |
 | `tenants`, `tenant_memberships` | SELECT |
-| `tenant_branding` | SELECT; INSERT (tenant_id, palette, colors, logo_png, tagline, instagram_url); UPDATE (palette, colors, logo_png, theme_version, tagline, instagram_url) |
-| `events` | SELECT, DELETE; INSERT (id, tenant_id, name, slug, description); UPDATE (name, slug, description, status, updated_at, drive_folder_id, drive_access_token, photo_count, faces_count, index_status, indexed_at) |
+| `tenant_branding` | SELECT; INSERT (tenant_id, palette, colors, logo_png, tagline, instagram_url, category, listed_on_hub); UPDATE (palette, colors, logo_png, theme_version, tagline, instagram_url, category, listed_on_hub) |
+| `events` | SELECT, DELETE; INSERT (id, tenant_id, name, slug, description, delivery_mode, watermark_enabled, price_per_photo_cents, bundle_pricing, retention_days, expires_at); UPDATE (name, slug, description, status, updated_at, drive_folder_id, drive_access_token, photo_count, faces_count, index_status, indexed_at, delivery_mode, watermark_enabled, price_per_photo_cents, bundle_pricing, retention_days, expires_at, search_count, zero_result_count, download_count) |
 | `event_faces` | SELECT, DELETE; INSERT (id, tenant_id, event_id, file_id, file_name, download_url, thumbnail_url, encoding) |
+| `event_photos` | SELECT, DELETE; INSERT (id, tenant_id, event_id, file_id, file_name, source_type, storage_key_original, storage_key_thumb, storage_key_preview, storage_key_watermarked_thumb, storage_key_watermarked_preview); UPDATE (file_name, storage_key_thumb, storage_key_preview, storage_key_watermarked_thumb, storage_key_watermarked_preview) |
+| `photo_removal_requests` | SELECT; INSERT (id, tenant_id, event_id, file_id, requester_contact, reason); UPDATE (status, resolved_at) |
+| `orders` | SELECT; INSERT (id, tenant_id, event_id, buyer_email, buyer_name, status, subtotal_cents, platform_fee_cents, total_cents, fee_passed_to_buyer, gateway_name, gateway_reference, pix_code); UPDATE (status, paid_at) |
+| `order_items` | SELECT; INSERT (id, tenant_id, order_id, event_id, file_id, file_name, unit_price_cents) |
+| `download_grants` | SELECT; INSERT (id, tenant_id, order_id, event_id, file_id, token_hash, expires_at) |
 | `drive_index_runs` | SELECT, DELETE; INSERT (tenant_id, event_id, id, folder_id, access_token); UPDATE (state, access_token, dispatched_at) |
 | `drive_index_files` | SELECT; INSERT (tenant_id, event_id, run_id, file_id, file_name, download_url, thumbnail_url); UPDATE (state, attempts, available_at, lease_token, error_code) |
 | `drive_index_faces` | SELECT, DELETE; INSERT (tenant_id, event_id, run_id, file_id, id, encoding) |
 | `users` | SELECT; INSERT (id, google_subject, email, display_name); UPDATE (google_subject, email, display_name) |
 | `login_challenges` | SELECT, DELETE; INSERT (tenant_id, hostname, nonce_hash, expires_at) |
 | `app_sessions` | SELECT; INSERT (token_hash, tenant_id, hostname, user_id, csrf_hash, expires_at); UPDATE (revoked_at) |
-| functions | EXECUTE on `current_tenant_id()` (RLS policies), `lookup_tenant_hostname(text)`, `claim_tenant_invitations(uuid, uuid)`, `list_public_hub_clients()`, `list_drive_index_work()` |
+| functions | EXECUTE on `current_tenant_id()` (RLS policies), `lookup_tenant_hostname(text)`, `claim_tenant_invitations(uuid, uuid)`, `list_public_hub_clients()`, `list_drive_index_work()`, `register_self_service_tenant(text, text, text, text, text, text, boolean)`, `list_expired_events()` |
 
 Nothing else is granted: no TRUNCATE (it bypasses RLS), no privileges on `tenant_domains`, `tenant_invitations`, `tenant_hostname_lookup`, `event_participations`, `gallery_*` or `schema_migrations`, and no EXECUTE on `gallery_pending_jobs()` or `sync_tenant_hostname_lookup()`. `users.password_hash` is written only by `provision_tenant` (owner URL); the runtime role only reads it. Extension routines in `public` (pgvector) stay usable through their default PUBLIC grants. Any new table, column write or function used by runtime code must be added here and in `provision_context.py`, then provisioning rerun.

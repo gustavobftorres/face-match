@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Camera, ImagePlus } from "lucide-react";
+import { Camera, ImagePlus, Plus, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ClientBrandMark } from "@/themes/brand-marks";
 import { CLIENT_THEMES } from "@/themes/registry";
@@ -8,9 +8,12 @@ import { ClientThemeConfig } from "@/themes/types";
 import { scaleInPop, springs } from "@/lib/animations";
 import { SelfiePreviewCard } from "./selfie-preview-card";
 
+const MAX_SELFIES = 3;
+
 interface SelfieUploaderProps {
-  onFileSelected: (file: File | null) => void;
-  selectedFile: File | null;
+  selectedFiles: File[];
+  onAddFiles: (files: File[]) => void;
+  onRemoveFile: (index: number) => void;
   isSearching?: boolean;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   cameraInputRef: React.RefObject<HTMLInputElement | null>;
@@ -18,8 +21,9 @@ interface SelfieUploaderProps {
 }
 
 export function SelfieUploader({
-  onFileSelected,
-  selectedFile,
+  selectedFiles,
+  onAddFiles,
+  onRemoveFile,
   isSearching,
   fileInputRef,
   cameraInputRef,
@@ -27,47 +31,40 @@ export function SelfieUploader({
 }: SelfieUploaderProps) {
   const prefersReducedMotion = useReducedMotion();
   const [dragOver, setDragOver] = useState(false);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewUrls, setPreviewUrls] = useState<string[]>([]);
 
   useEffect(() => {
-    if (!selectedFile) {
-      setPreviewUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return null;
-      });
-      return;
-    }
-    const url = URL.createObjectURL(selectedFile);
-    setPreviewUrl(url);
+    const urls = selectedFiles.map((file) => URL.createObjectURL(file));
+    setPreviewUrls(urls);
     return () => {
-      URL.revokeObjectURL(url);
+      for (const url of urls) {
+        URL.revokeObjectURL(url);
+      }
     };
-  }, [selectedFile]);
+  }, [selectedFiles]);
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setDragOver(false);
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      onFileSelected(e.dataTransfer.files[0]);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      onAddFiles(Array.from(e.dataTransfer.files));
     }
   };
 
-  const handleClear = () => {
-    onFileSelected(null);
-    if (fileInputRef.current) fileInputRef.current.value = "";
-    if (cameraInputRef.current) cameraInputRef.current.value = "";
-  };
+  const canAddMore = selectedFiles.length < MAX_SELFIES;
 
   return (
-    <div className="w-full">
+    <div className="w-full space-y-3">
       <input
         ref={fileInputRef}
         type="file"
         accept="image/*"
+        multiple
         className="hidden"
         onChange={(e) => {
-          if (e.target.files && e.target.files[0]) {
-            onFileSelected(e.target.files[0]);
+          if (e.target.files && e.target.files.length > 0) {
+            onAddFiles(Array.from(e.target.files));
+            e.target.value = "";
           }
         }}
       />
@@ -78,21 +75,72 @@ export function SelfieUploader({
         capture="user"
         className="hidden"
         onChange={(e) => {
-          if (e.target.files && e.target.files[0]) {
-            onFileSelected(e.target.files[0]);
+          if (e.target.files && e.target.files.length > 0) {
+            onAddFiles(Array.from(e.target.files));
+            e.target.value = "";
           }
         }}
       />
 
       <AnimatePresence mode="wait">
-        {previewUrl && selectedFile ? (
-          <SelfiePreviewCard
-            previewUrl={previewUrl}
-            file={selectedFile}
-            isSearching={isSearching}
-            onClear={handleClear}
-            theme={theme}
-          />
+        {selectedFiles.length > 0 ? (
+          <motion.div
+            key="selfies-list"
+            initial={prefersReducedMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="space-y-2.5"
+          >
+            {selectedFiles.map((file, index) => (
+              <SelfiePreviewCard
+                key={`${file.name}-${file.lastModified}-${index}`}
+                previewUrl={previewUrls[index] || ""}
+                file={file}
+                isSearching={isSearching}
+                onClear={() => onRemoveFile(index)}
+                theme={theme}
+              />
+            ))}
+
+            {canAddMore && (
+              <div
+                className="rounded-2xl border border-dashed p-3.5 space-y-2.5"
+                style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg }}
+              >
+                <div className="flex items-start gap-2">
+                  <Sparkles className="h-3.5 w-3.5 mt-0.5 shrink-0" style={{ color: theme.primary }} />
+                  <p className="text-xs leading-relaxed" style={{ color: theme.inkMuted }}>
+                    <strong style={{ color: theme.ink }}>+ Foto (opcional):</strong> sugestão — adicione também uma
+                    foto de lado (perfil) para melhorar os resultados ({selectedFiles.length}/{MAX_SELFIES}).
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isSearching}
+                    onClick={() => cameraInputRef.current?.click()}
+                    className="min-h-[34px] text-xs"
+                  >
+                    <Plus className="h-3.5 w-3.5" style={{ color: theme.primary }} />
+                    <span>Câmera</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isSearching}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="min-h-[34px] text-xs"
+                  >
+                    <ImagePlus className="h-3.5 w-3.5" style={{ color: theme.secondary }} />
+                    <span>Galeria</span>
+                  </Button>
+                </div>
+              </div>
+            )}
+          </motion.div>
         ) : (
           <motion.div
             key="dropzone"
@@ -122,6 +170,9 @@ export function SelfieUploader({
 
             <p className="text-sm font-medium" style={{ color: theme.ink }}>
               Escolha uma selfie só sua, com o rosto bem iluminado.
+            </p>
+            <p className="mt-1 text-xs" style={{ color: theme.inkMuted }}>
+              Depois você poderá adicionar até 2 fotos extras (como rosto de perfil).
             </p>
 
             <div className="mt-4 grid grid-cols-2 sm:flex items-center justify-center gap-2 w-full">

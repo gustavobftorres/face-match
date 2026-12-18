@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { isHubHostname } from "@/lib/host";
 
 const HubPage = lazy(() => import("./hub/page"));
+const HubSignupPage = lazy(() => import("./hub/signup/page"));
 const ClientHubPage = lazy(() => import("./client/page"));
 const ClientPanelPage = lazy(() => import("./client/panel/page"));
 const AuthCallbackPage = lazy(() => import("./auth/callback/page"));
@@ -21,6 +22,7 @@ export function AppRoutes() {
       {onHubHost ? (
         <Routes>
           <Route path="/" element={<HubPage />} />
+          <Route path="/cadastro" element={<HubSignupPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       ) : (

@@ -1,6 +1,9 @@
+import os
 import re
 import unicodedata
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from typing import Literal
 from uuid import UUID, uuid4
 
 import psycopg
@@ -23,6 +26,16 @@ from app.services.brand_palette import CUSTOM_PALETTE, InvalidColors, normalize_
 from app.services.branding import MAX_LOGO_UPLOAD_BYTES, PALETTES, InvalidLogo, logo_token, process_logo
 from app.services.drive_index_store import RUN_SUMMARY, RunKey
 from app.services.drive_service import extract_folder_id, list_drive_files, list_public_drive_folder
+from app.services.event_face_store import event_face_store, vector_to_pg_literal
+from app.services.event_recognition import encode_event_photo
+from app.services.image_cache_service import IMAGE_VARIANT_WIDTHS
+from app.services.payment_gateway import normalize_bundle_pricing
+from app.services.storage_service import (
+    MAX_DIRECT_UPLOAD_BYTES,
+    build_storage_key,
+    render_jpeg_variant,
+    storage_service,
+)
 
 
 class SafeValidationRoute(APIRoute):
@@ -44,7 +57,12 @@ class SafeValidationRoute(APIRoute):
 
 router = APIRouter(prefix="/admin", route_class=SafeValidationRoute)
 SLUG = r"^[a-z0-9]+(-[a-z0-9]+)*$"
-EVENT_COLUMNS = "id, name, slug, status, description, drive_folder_id, photo_count, faces_count, index_status, indexed_at, created_at, updated_at"
+CATEGORY_PATTERN = r"^(esportes|festas|comunidades|corporativo)$"
+EVENT_COLUMNS = (
+    "id, name, slug, status, description, drive_folder_id, photo_count, faces_count, index_status, "
+    "indexed_at, created_at, updated_at, delivery_mode, watermark_enabled, price_per_photo_cents, "
+    "bundle_pricing, retention_days, expires_at, search_count, zero_result_count, download_count"
+)
 EVENT_KEYS = (
     "id",
     "name",
@@ -58,8 +76,22 @@ EVENT_KEYS = (
     "indexed_at",
     "created_at",
     "updated_at",
+    "delivery_mode",
+    "watermark_enabled",
+    "price_per_photo_cents",
+    "bundle_pricing",
+    "retention_days",
+    "expires_at",
+    "search_count",
+    "zero_result_count",
+    "download_count",
 )
-EVENT_WITH_RUN = f"{EVENT_COLUMNS}, {RUN_SUMMARY}"
+ORDERS_SUMMARY = (
+    "(SELECT count(*) FROM orders o WHERE o.tenant_id = events.tenant_id AND o.event_id = events.id AND o.status = 'paid'), "
+    "(SELECT COALESCE(sum(o.subtotal_cents), 0) FROM orders o WHERE o.tenant_id = events.tenant_id AND o.event_id = events.id AND o.status = 'paid'), "
+    "(SELECT count(*) FROM photo_removal_requests r WHERE r.tenant_id = events.tenant_id AND r.event_id = events.id AND r.status = 'pending')"
+)
+EVENT_WITH_RUN = f"{EVENT_COLUMNS}, {RUN_SUMMARY}, {ORDERS_SUMMARY}"
 NO_STORE = {"Cache-Control": "private, no-store"}
 
 
@@ -77,10 +109,28 @@ def admin_session(auth):
 
 
 def event_json(row):
-    data = dict(zip((*EVENT_KEYS, "drive_index_run"), row, strict=True))
+    keys = (
+        *EVENT_KEYS,
+        "drive_index_run",
+        "orders_paid_count",
+        "revenue_cents",
+        "pending_removals_count",
+    )
+    data = dict(zip(keys, row, strict=True))
     data["id"] = str(data["id"])
     data["indexed_at"] = data["indexed_at"].isoformat() if data["indexed_at"] else None
+    data["expires_at"] = data["expires_at"].isoformat() if data["expires_at"] else None
     data["created_at"], data["updated_at"] = data["created_at"].isoformat(), data["updated_at"].isoformat()
+    data["watermark_enabled"] = bool(data["watermark_enabled"])
+    data["price_per_photo_cents"] = int(data["price_per_photo_cents"] or 0)
+    data["bundle_pricing"] = data["bundle_pricing"] or []
+    data["retention_days"] = int(data["retention_days"] or 90)
+    data["search_count"] = int(data["search_count"] or 0)
+    data["zero_result_count"] = int(data["zero_result_count"] or 0)
+    data["download_count"] = int(data["download_count"] or 0)
+    data["orders_paid_count"] = int(data["orders_paid_count"] or 0)
+    data["revenue_cents"] = int(data["revenue_cents"] or 0)
+    data["pending_removals_count"] = int(data["pending_removals_count"] or 0)
     return data
 
 
@@ -112,23 +162,45 @@ class EventFields(BaseModel):
     def _description(cls, value):
         return clean_text(value, multiline=True) or None
 
+    @field_validator("bundle_pricing", check_fields=False)
+    @classmethod
+    def _bundle_pricing(cls, value):
+        if value is None:
+            return None
+        return normalize_bundle_pricing(value)
+
 
 class EventCreate(EventFields):
     name: str = Field(min_length=1, max_length=120)
     slug: str = Field(min_length=1, max_length=63, pattern=SLUG)
     description: str | None = Field(default=None, max_length=2000)
+    delivery_mode: Literal["free", "paid"] = "free"
+    watermark_enabled: bool = False
+    price_per_photo_cents: int = Field(default=0, ge=0, le=10_000_000)
+    bundle_pricing: list[dict] = Field(default_factory=list)
+    retention_days: int = Field(default=90, ge=1, le=3650)
 
 
 class EventUpdate(EventFields):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     slug: str | None = Field(default=None, min_length=1, max_length=63, pattern=SLUG)
     description: str | None = Field(default=None, max_length=2000)
+    delivery_mode: Literal["free", "paid"] | None = None
+    watermark_enabled: bool | None = None
+    price_per_photo_cents: int | None = Field(default=None, ge=0, le=10_000_000)
+    bundle_pricing: list[dict] | None = None
+    retention_days: int | None = Field(default=None, ge=1, le=3650)
 
 
 class EventDriveIndexRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     drive_link: str = Field(min_length=5, max_length=500)
     access_token: str | None = Field(default=None, max_length=4096)
+
+
+class ResolveRemovalRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["remove_photo", "dismiss"]
 
 
 @router.get("/access")
@@ -160,11 +232,31 @@ def get_event(event_id: UUID, response: Response, auth=Depends(authenticated)):
 @router.post("/events", status_code=201)
 def create_event(body: EventCreate, request: Request, response: Response, auth=Depends(authenticated)):
     require_csrf(request, auth)
+    watermark = True if body.delivery_mode == "paid" else body.watermark_enabled
+    expires_at = datetime.now(UTC) + timedelta(days=body.retention_days)
     try:
         with admin_session(auth) as (conn, tid, _role):
             row = conn.execute(
-                f"INSERT INTO events (id, tenant_id, name, slug, description) VALUES (%s, %s, %s, %s, %s) RETURNING {EVENT_WITH_RUN}",
-                (uuid4(), tid, body.name, body.slug, body.description),
+                f"""INSERT INTO events (
+                        id, tenant_id, name, slug, description,
+                        delivery_mode, watermark_enabled, price_per_photo_cents,
+                        bundle_pricing, retention_days, expires_at
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s)
+                    RETURNING {EVENT_WITH_RUN}""",
+                (
+                    uuid4(),
+                    tid,
+                    body.name,
+                    body.slug,
+                    body.description,
+                    body.delivery_mode,
+                    watermark,
+                    body.price_per_photo_cents,
+                    Jsonb(body.bundle_pricing or []),
+                    body.retention_days,
+                    expires_at,
+                ),
             ).fetchone()
     except psycopg.errors.UniqueViolation:
         raise HTTPException(409, "Event slug already in use") from None
@@ -180,8 +272,16 @@ def update_event(event_id: UUID, body: EventUpdate, request: Request, response: 
         not changes
         or ("name" in changes and changes["name"] is None)
         or ("slug" in changes and changes["slug"] is None)
+        or ("delivery_mode" in changes and changes["delivery_mode"] is None)
+        or ("retention_days" in changes and changes["retention_days"] is None)
     ):
         raise HTTPException(422, "Nothing to update")
+    if changes.get("delivery_mode") == "paid":
+        changes["watermark_enabled"] = True
+    if "bundle_pricing" in changes:
+        changes["bundle_pricing"] = Jsonb(changes["bundle_pricing"] or [])
+    if "retention_days" in changes:
+        changes["expires_at"] = datetime.now(UTC) + timedelta(days=changes["retention_days"])
     assignments = ", ".join(f"{column} = %s" for column in changes)
     try:
         with admin_session(auth) as (conn, _tid, _role):
@@ -263,6 +363,313 @@ async def index_event_drive(
     }
 
 
+def _get_upload_target(auth, event_id: UUID) -> tuple[UUID, str, bool, str]:
+    with admin_session(auth) as (conn, tid, _role):
+        row = conn.execute(
+            """SELECT e.delivery_mode, e.watermark_enabled, t.name
+               FROM events e JOIN tenants t ON t.id = e.tenant_id
+               WHERE e.id = %s""",
+            (event_id,),
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "Not found")
+    return tid, row[0], bool(row[1]), row[2]
+
+
+def _process_direct_photo(
+    tid: UUID,
+    event_id: UUID,
+    file_name: str,
+    raw_bytes: bytes,
+    needs_watermark: bool,
+    watermark_label: str,
+) -> dict:
+    file_id = f"up_{uuid4().hex[:16]}"
+    safe_name = os.path.basename(file_name or f"{file_id}.jpg")[:180] or f"{file_id}.jpg"
+    thumb_bytes = render_jpeg_variant(raw_bytes, IMAGE_VARIANT_WIDTHS["thumb"], 82)
+    preview_bytes = render_jpeg_variant(raw_bytes, IMAGE_VARIANT_WIDTHS["preview"], 84)
+    key_original = storage_service.put_bytes(build_storage_key(tid, event_id, file_id, "original"), raw_bytes)
+    key_thumb = storage_service.put_bytes(build_storage_key(tid, event_id, file_id, "thumb"), thumb_bytes)
+    key_preview = storage_service.put_bytes(build_storage_key(tid, event_id, file_id, "preview"), preview_bytes)
+    key_wm_thumb = None
+    key_wm_preview = None
+    if needs_watermark:
+        wm_thumb = render_jpeg_variant(raw_bytes, IMAGE_VARIANT_WIDTHS["thumb"], 82, watermark_label)
+        wm_preview = render_jpeg_variant(raw_bytes, IMAGE_VARIANT_WIDTHS["preview"], 84, watermark_label)
+        key_wm_thumb = storage_service.put_bytes(build_storage_key(tid, event_id, file_id, "wm_thumb"), wm_thumb)
+        key_wm_preview = storage_service.put_bytes(build_storage_key(tid, event_id, file_id, "wm_preview"), wm_preview)
+    encodings = encode_event_photo(raw_bytes)
+    return {
+        "file_id": file_id,
+        "file_name": safe_name,
+        "key_original": key_original,
+        "key_thumb": key_thumb,
+        "key_preview": key_preview,
+        "key_wm_thumb": key_wm_thumb,
+        "key_wm_preview": key_wm_preview,
+        "vectors": [vector_to_pg_literal(enc) for enc in encodings],
+    }
+
+
+def _persist_direct_photos(auth, event_id: UUID, processed: list[dict]):
+    with admin_session(auth) as (conn, tid, _role):
+        if not drive_index_store.lock_event(conn, tid, event_id):
+            raise HTTPException(404, "Not found")
+        for item in processed:
+            conn.execute(
+                """INSERT INTO event_photos (
+                       tenant_id, event_id, file_id, source_type, file_name,
+                       storage_key_original, storage_key_thumb, storage_key_preview,
+                       storage_key_watermarked_thumb, storage_key_watermarked_preview
+                   )
+                   VALUES (%s, %s, %s, 'upload', %s, %s, %s, %s, %s, %s)""",
+                (
+                    tid,
+                    event_id,
+                    item["file_id"],
+                    item["file_name"],
+                    item["key_original"],
+                    item["key_thumb"],
+                    item["key_preview"],
+                    item["key_wm_thumb"],
+                    item["key_wm_preview"],
+                ),
+            )
+            if item["vectors"]:
+                with conn.cursor() as cur:
+                    cur.executemany(
+                        """INSERT INTO event_faces (
+                               id, tenant_id, event_id, file_id, file_name, download_url, thumbnail_url, encoding
+                           )
+                           VALUES (%s, %s, %s, %s, %s, NULL, NULL, %s::vector)""",
+                        [(uuid4(), tid, event_id, item["file_id"], item["file_name"], vec) for vec in item["vectors"]],
+                    )
+        row = conn.execute(
+            f"""UPDATE events
+                SET photo_count = GREATEST(
+                        (SELECT count(DISTINCT file_id) FROM event_photos WHERE tenant_id = %s AND event_id = %s),
+                        (SELECT count(DISTINCT file_id) FROM event_faces WHERE tenant_id = %s AND event_id = %s)
+                    ),
+                    faces_count = (SELECT count(*) FROM event_faces WHERE tenant_id = %s AND event_id = %s),
+                    index_status = 'ready',
+                    indexed_at = now(),
+                    updated_at = now()
+                WHERE id = %s
+                RETURNING {EVENT_WITH_RUN}""",
+            (tid, event_id, tid, event_id, tid, event_id, event_id),
+        ).fetchone()
+    return row
+
+
+@router.post("/events/{event_id}/photos", status_code=201)
+async def upload_event_photos(
+    event_id: UUID,
+    request: Request,
+    response: Response,
+    files: list[UploadFile] = File(...),
+    auth=Depends(authenticated),
+):
+    require_csrf(request, auth)
+    if not files or len(files) > 20:
+        raise HTTPException(422, "Envie entre 1 e 20 fotos por vez.")
+    tid, delivery_mode, watermark_enabled, tenant_name = await run_in_threadpool(_get_upload_target, auth, event_id)
+    needs_watermark = delivery_mode == "paid" or watermark_enabled
+
+    processed: list[dict] = []
+    failed: list[dict] = []
+    for upload in files:
+        raw = await upload.read(MAX_DIRECT_UPLOAD_BYTES + 1)
+        if not raw or len(raw) > MAX_DIRECT_UPLOAD_BYTES:
+            failed.append({"file_name": upload.filename or "foto", "error": "file_too_large"})
+            continue
+        try:
+            item = await run_in_threadpool(
+                _process_direct_photo,
+                tid,
+                event_id,
+                upload.filename or "foto.jpg",
+                raw,
+                needs_watermark,
+                tenant_name,
+            )
+            processed.append(item)
+        except Exception:
+            failed.append({"file_name": upload.filename or "foto", "error": "invalid_image"})
+
+    if not processed:
+        raise HTTPException(422, "Nenhuma imagem válida pôde ser processada.")
+
+    row = await run_in_threadpool(_persist_direct_photos, auth, event_id, processed)
+    response.headers.update(NO_STORE)
+    return {
+        "event": event_json(row),
+        "uploaded": [
+            {"file_id": item["file_id"], "file_name": item["file_name"], "faces_count": len(item["vectors"])}
+            for item in processed
+        ],
+        "failed": failed,
+    }
+
+
+@router.get("/events/{event_id}/photos")
+def list_event_photos(event_id: UUID, response: Response, auth=Depends(authenticated)):
+    with admin_session(auth) as (conn, tid, _role):
+        if not conn.execute("SELECT 1 FROM events WHERE id = %s", (event_id,)).fetchone():
+            raise HTTPException(404, "Not found")
+        rows = conn.execute(
+            """WITH face_counts AS (
+                   SELECT file_id, min(file_name) AS file_name, count(*) AS faces_count
+                   FROM event_faces
+                   WHERE tenant_id = %s AND event_id = %s
+                   GROUP BY file_id
+               ),
+               event_media AS (
+                   SELECT file_id, file_name, source_type
+                   FROM event_photos
+                   WHERE tenant_id = %s AND event_id = %s
+               )
+               SELECT COALESCE(p.file_id, fc.file_id) AS file_id,
+                      COALESCE(p.file_name, fc.file_name) AS file_name,
+                      COALESCE(p.source_type, 'drive') AS source_type,
+                      COALESCE(fc.faces_count, 0) AS faces_count
+               FROM event_media p
+               FULL OUTER JOIN face_counts fc ON fc.file_id = p.file_id
+               ORDER BY file_name ASC, file_id ASC
+               LIMIT 200""",
+            (tid, event_id, tid, event_id),
+        ).fetchall()
+    response.headers.update(NO_STORE)
+    return {
+        "photos": [{"file_id": r[0], "file_name": r[1], "source_type": r[2], "faces_count": int(r[3])} for r in rows]
+    }
+
+
+@router.delete("/events/{event_id}/photos/{file_id}")
+def delete_admin_event_photo(
+    event_id: UUID,
+    file_id: str,
+    request: Request,
+    response: Response,
+    auth=Depends(authenticated),
+):
+    require_csrf(request, auth)
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", file_id):
+        raise HTTPException(400, "Invalid file ID")
+    with admin_session(auth) as (conn, tid, _role):
+        if not drive_index_store.lock_event(conn, tid, event_id):
+            raise HTTPException(404, "Not found")
+        deleted = event_face_store.delete_event_photo(conn, tid, event_id, file_id)
+        if not deleted:
+            raise HTTPException(404, "Photo not found")
+        row = conn.execute(f"SELECT {EVENT_WITH_RUN} FROM events WHERE id = %s", (event_id,)).fetchone()
+    response.headers.update(NO_STORE)
+    return event_json(row)
+
+
+@router.get("/events/{event_id}/removal-requests")
+def list_event_removal_requests(event_id: UUID, response: Response, auth=Depends(authenticated)):
+    with admin_session(auth) as (conn, _tid, _role):
+        if not conn.execute("SELECT 1 FROM events WHERE id = %s", (event_id,)).fetchone():
+            raise HTTPException(404, "Not found")
+        rows = conn.execute(
+            """SELECT id, file_id, requester_contact, reason, status, created_at, resolved_at
+               FROM photo_removal_requests
+               WHERE event_id = %s
+               ORDER BY created_at DESC""",
+            (event_id,),
+        ).fetchall()
+    response.headers.update(NO_STORE)
+    return {
+        "requests": [
+            {
+                "id": str(r[0]),
+                "file_id": r[1],
+                "requester_contact": r[2],
+                "reason": r[3],
+                "status": r[4],
+                "created_at": r[5].isoformat() if r[5] else None,
+                "resolved_at": r[6].isoformat() if r[6] else None,
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.post("/events/{event_id}/removal-requests/{request_id}/resolve")
+def resolve_event_removal_request(
+    event_id: UUID,
+    request_id: UUID,
+    body: ResolveRemovalRequest,
+    request: Request,
+    response: Response,
+    auth=Depends(authenticated),
+):
+    require_csrf(request, auth)
+    with admin_session(auth) as (conn, tid, _role):
+        req_row = conn.execute(
+            """SELECT file_id, status FROM photo_removal_requests
+               WHERE id = %s AND event_id = %s""",
+            (request_id, event_id),
+        ).fetchone()
+        if not req_row:
+            raise HTTPException(404, "Not found")
+        file_id, _status = req_row
+        if body.action == "remove_photo":
+            event_face_store.delete_event_photo(conn, tid, event_id, file_id)
+            conn.execute(
+                """UPDATE photo_removal_requests
+                   SET status = 'resolved', resolved_at = now()
+                   WHERE id = %s AND event_id = %s""",
+                (request_id, event_id),
+            )
+            final_status = "resolved"
+        else:
+            conn.execute(
+                """UPDATE photo_removal_requests
+                   SET status = 'dismissed', resolved_at = now()
+                   WHERE id = %s AND event_id = %s""",
+                (request_id, event_id),
+            )
+            final_status = "dismissed"
+    response.headers.update(NO_STORE)
+    return {"id": str(request_id), "status": final_status}
+
+
+@router.get("/events/{event_id}/orders")
+def list_event_orders(event_id: UUID, response: Response, auth=Depends(authenticated)):
+    with admin_session(auth) as (conn, _tid, _role):
+        if not conn.execute("SELECT 1 FROM events WHERE id = %s", (event_id,)).fetchone():
+            raise HTTPException(404, "Not found")
+        rows = conn.execute(
+            """SELECT o.id, o.buyer_email, o.buyer_name, o.status, o.subtotal_cents,
+                      o.platform_fee_cents, o.total_cents, o.created_at, o.paid_at,
+                      (SELECT count(*) FROM order_items i WHERE i.tenant_id = o.tenant_id AND i.order_id = o.id)
+               FROM orders o
+               WHERE o.event_id = %s
+               ORDER BY o.created_at DESC
+               LIMIT 100""",
+            (event_id,),
+        ).fetchall()
+    response.headers.update(NO_STORE)
+    return {
+        "orders": [
+            {
+                "order_id": str(r[0]),
+                "buyer_email": r[1],
+                "buyer_name": r[2],
+                "status": r[3],
+                "subtotal_cents": int(r[4]),
+                "platform_fee_cents": int(r[5]),
+                "total_cents": int(r[6]),
+                "created_at": r[7].isoformat() if r[7] else None,
+                "paid_at": r[8].isoformat() if r[8] else None,
+                "items_count": int(r[9]),
+            }
+            for r in rows
+        ]
+    }
+
+
 class DriveRetryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -336,7 +743,7 @@ def logo_url(tid, version: int) -> str:
 
 
 def branding_json(row, tid):
-    palette, colors, has_logo, version, theme_key, tagline, instagram_url = row
+    palette, colors, has_logo, version, theme_key, tagline, instagram_url, category, listed_on_hub = row
     return {
         "palette": palette,
         "colors": colors or {},
@@ -345,16 +752,20 @@ def branding_json(row, tid):
         "theme_key": theme_key or "custom",
         "tagline": tagline,
         "instagram_url": instagram_url,
+        "category": category or "comunidades",
+        "listed_on_hub": bool(listed_on_hub),
         "palettes": {key: value for key, value in PALETTES.items()},
     }
 
 
 def read_branding(conn, tid):
     row = conn.execute(
-        "SELECT palette, colors, logo_png IS NOT NULL, theme_version, theme_key, tagline, instagram_url FROM tenant_branding WHERE tenant_id = %s",
+        """SELECT palette, colors, logo_png IS NOT NULL, theme_version, theme_key,
+                  tagline, instagram_url, category, listed_on_hub
+           FROM tenant_branding WHERE tenant_id = %s""",
         (tid,),
     ).fetchone()
-    return row or (None, {}, False, 1, "custom", None, None)
+    return row or (None, {}, False, 1, "custom", None, None, "comunidades", True)
 
 
 class BrandingUpdate(BaseModel):
@@ -363,6 +774,8 @@ class BrandingUpdate(BaseModel):
     colors: dict[str, str] | None = None
     tagline: str | None = Field(default=None, max_length=240)
     instagram_url: str | None = Field(default=None, max_length=255)
+    category: str | None = Field(default=None, pattern=CATEGORY_PATTERN)
+    listed_on_hub: bool | None = None
 
     @field_validator("tagline")
     @classmethod
@@ -413,16 +826,20 @@ def update_branding(body: BrandingUpdate, request: Request, response: Response, 
         next_colors = colors if colors is not None else (current[1] or {})
         next_tagline = changes["tagline"] if "tagline" in changes else current[5]
         next_instagram = changes["instagram_url"] if "instagram_url" in changes else current[6]
+        next_category = changes["category"] if "category" in changes else current[7]
+        next_listed = changes["listed_on_hub"] if "listed_on_hub" in changes else current[8]
         conn.execute(
-            """INSERT INTO tenant_branding (tenant_id, palette, colors, tagline, instagram_url)
-               VALUES (%s, %s, %s::jsonb, %s, %s)
+            """INSERT INTO tenant_branding (tenant_id, palette, colors, tagline, instagram_url, category, listed_on_hub)
+               VALUES (%s, %s, %s::jsonb, %s, %s, %s, %s)
                ON CONFLICT (tenant_id) DO UPDATE SET
                    palette = EXCLUDED.palette,
                    colors = EXCLUDED.colors,
                    tagline = EXCLUDED.tagline,
                    instagram_url = EXCLUDED.instagram_url,
+                   category = EXCLUDED.category,
+                   listed_on_hub = EXCLUDED.listed_on_hub,
                    theme_version = tenant_branding.theme_version + 1""",
-            (tid, next_palette, Jsonb(next_colors), next_tagline, next_instagram),
+            (tid, next_palette, Jsonb(next_colors), next_tagline, next_instagram, next_category, next_listed),
         )
         row = read_branding(conn, tid)
     response.headers.update(NO_STORE)

@@ -13,6 +13,10 @@ interface SearchResultsPanelProps {
   onOpenImage: (match: FaceSearchMatch) => void;
   imageUrlBuilder: ImageUrlBuilder;
   theme?: ClientThemeConfig;
+  isPaidEvent?: boolean;
+  cartIds?: Set<string>;
+  unlockedIds?: Set<string>;
+  onToggleCart?: (fileId: string) => void;
 }
 
 export function SearchResultsPanel({
@@ -21,6 +25,10 @@ export function SearchResultsPanel({
   onOpenImage,
   imageUrlBuilder,
   theme = CLIENT_THEMES.siqui,
+  isPaidEvent = false,
+  cartIds,
+  unlockedIds,
+  onToggleCart,
 }: SearchResultsPanelProps) {
   const prefersReducedMotion = useReducedMotion();
 
@@ -70,6 +78,10 @@ export function SearchResultsPanel({
             onOpenImage={onOpenImage}
             imageUrlBuilder={imageUrlBuilder}
             theme={theme}
+            isPaidEvent={isPaidEvent}
+            cartIds={cartIds}
+            unlockedIds={unlockedIds}
+            onToggleCart={onToggleCart}
           />
         </motion.div>
       ) : (
@@ -101,7 +113,10 @@ function GroupedResults({
   response,
   theme,
   ...gridProps
-}: Pick<SearchResultsPanelProps, "onOpenImage" | "imageUrlBuilder"> & {
+}: Pick<
+  SearchResultsPanelProps,
+  "onOpenImage" | "imageUrlBuilder" | "isPaidEvent" | "cartIds" | "unlockedIds" | "onToggleCart"
+> & {
   response: SearchResponse;
   theme: ClientThemeConfig;
 }) {

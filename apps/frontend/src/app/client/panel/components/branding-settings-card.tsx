@@ -6,6 +6,7 @@ import {
   deleteAdminLogo,
   getAdminPaletteSuggestion,
   PaletteColors,
+  TenantCategory,
   updateAdminBranding,
   uploadAdminLogo,
 } from "@/lib/tenant-api";
@@ -20,6 +21,13 @@ import { resolveClientTheme } from "@/themes/registry";
 import { ClientThemeConfig } from "@/themes/types";
 import { BrandColorEditor, CUSTOM_PALETTE_KEY } from "./brand-color-editor";
 import { BrandPreview } from "./brand-preview";
+
+const CATEGORY_OPTIONS: { value: TenantCategory; label: string }[] = [
+  { value: "festas", label: "Festas & Eventos" },
+  { value: "esportes", label: "Esportes & Corridas" },
+  { value: "comunidades", label: "Comunidades & Encontros" },
+  { value: "corporativo", label: "Corporativo & Conferências" },
+];
 
 interface BrandingSettingsCardProps {
   branding: AdminBranding;
@@ -51,6 +59,8 @@ export function BrandingSettingsCard({ branding, theme, onUpdated, onExpired }: 
   const [draft, setDraft] = useState<ColorDraft>(initial.draft);
   const [tagline, setTagline] = useState(branding.tagline || "");
   const [instagramUrl, setInstagramUrl] = useState(branding.instagram_url || "");
+  const [category, setCategory] = useState<TenantCategory>(branding.category || "comunidades");
+  const [listedOnHub, setListedOnHub] = useState(branding.listed_on_hub ?? true);
   const [busy, setBusy] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
 
@@ -119,6 +129,8 @@ export function BrandingSettingsCard({ branding, theme, onUpdated, onExpired }: 
         ...colorChoice,
         tagline: tagline.trim() || null,
         instagram_url: instagramUrl.trim() || null,
+        category,
+        listed_on_hub: listedOnHub,
       });
       onUpdated(next);
       toast.success("Identidade visual atualizada.");
@@ -269,6 +281,41 @@ export function BrandingSettingsCard({ branding, theme, onUpdated, onExpired }: 
               className="w-full h-11 px-3.5 rounded-xl border text-sm"
               style={{ borderColor: theme.border, backgroundColor: theme.canvasBg, color: theme.ink }}
             />
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="brand-category" className="block text-xs font-medium" style={{ color: theme.ink }}>
+              Categoria no Hub
+            </label>
+            <select
+              id="brand-category"
+              value={category}
+              onChange={(event) => setCategory(event.target.value as TenantCategory)}
+              className="w-full h-11 px-3.5 rounded-xl border text-sm"
+              style={{ borderColor: theme.border, backgroundColor: theme.canvasBg, color: theme.ink }}
+            >
+              {CATEGORY_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-end">
+            <label
+              className="flex items-center gap-2.5 w-full min-h-11 px-3.5 py-2 rounded-xl border text-xs cursor-pointer"
+              style={{ borderColor: theme.border, backgroundColor: theme.canvasBg, color: theme.ink }}
+            >
+              <input
+                type="checkbox"
+                checked={listedOnHub}
+                onChange={(event) => setListedOnHub(event.target.checked)}
+                className="h-4 w-4 rounded"
+                style={{ accentColor: theme.primary }}
+              />
+              <span>Listar minha marca na vitrine pública do Hub Face Match</span>
+            </label>
           </div>
         </div>
 

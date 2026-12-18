@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { Download, ExternalLink } from "lucide-react";
+import { Check, Download, ExternalLink, ShoppingBag } from "lucide-react";
 import { FaceSearchMatch } from "@/lib/types";
 import { ImageVariant } from "@/lib/tenant-api";
 import { ClientBrandMark } from "@/themes/brand-marks";
@@ -20,6 +20,10 @@ interface SearchResultsGridProps {
   onOpenImage: (match: FaceSearchMatch) => void;
   imageUrlBuilder: ImageUrlBuilder;
   theme?: ClientThemeConfig;
+  isPaidEvent?: boolean;
+  cartIds?: Set<string>;
+  unlockedIds?: Set<string>;
+  onToggleCart?: (fileId: string) => void;
 }
 
 function MatchPhotoCard({
@@ -29,6 +33,10 @@ function MatchPhotoCard({
   onOpenImage,
   imageUrlBuilder,
   theme,
+  isPaidEvent,
+  inCart,
+  isUnlocked,
+  onToggleCart,
 }: {
   match: FaceSearchMatch;
   index: number;
@@ -36,11 +44,16 @@ function MatchPhotoCard({
   onOpenImage: (match: FaceSearchMatch) => void;
   imageUrlBuilder: ImageUrlBuilder;
   theme: ClientThemeConfig;
+  isPaidEvent: boolean;
+  inCart: boolean;
+  isUnlocked: boolean;
+  onToggleCart?: (fileId: string) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const thumbUrl = imageUrlBuilder(match.file_id, "thumb", false);
   const downloadUrl = imageUrlBuilder(match.file_id, "full", true);
+  const canDownloadDirectly = !isPaidEvent || isUnlocked;
 
   return (
     <motion.div
@@ -48,7 +61,10 @@ function MatchPhotoCard({
       whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
       transition={springs.snappy}
       className="group flex flex-col rounded-2xl border overflow-hidden transition-colors"
-      style={{ borderColor: theme.border, backgroundColor: theme.canvasBg }}
+      style={{
+        borderColor: inCart ? theme.primary : theme.border,
+        backgroundColor: theme.canvasBg,
+      }}
     >
       <div
         className="relative aspect-4/3 w-full overflow-hidden cursor-pointer"
@@ -71,6 +87,11 @@ function MatchPhotoCard({
               loaded ? "opacity-100" : "opacity-0"
             }`}
           />
+        )}
+        {isPaidEvent && isUnlocked && (
+          <span className="absolute top-2 left-2 rounded-full bg-[#166534] text-white px-2 py-0.5 text-[10px] font-medium">
+            Liberada
+          </span>
         )}
       </div>
 
@@ -96,16 +117,32 @@ function MatchPhotoCard({
           >
             <ExternalLink className="h-3.5 w-3.5" />
           </button>
-          <a
-            href={downloadUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center justify-center h-8 w-8 sm:h-7 sm:w-7 rounded-full transition-colors hover:opacity-80"
-            style={{ color: theme.primary }}
-            aria-label="Baixar foto"
-          >
-            <Download className="h-3.5 w-3.5" />
-          </a>
+          {canDownloadDirectly ? (
+            <a
+              href={downloadUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center justify-center h-8 w-8 sm:h-7 sm:w-7 rounded-full transition-colors hover:opacity-80"
+              style={{ color: theme.primary }}
+              aria-label="Baixar foto"
+            >
+              <Download className="h-3.5 w-3.5" />
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onToggleCart?.(match.file_id)}
+              aria-label={inCart ? "Remover do carrinho" : "Adicionar ao carrinho"}
+              className="inline-flex items-center justify-center h-8 px-2.5 sm:h-7 rounded-full text-[11px] font-medium gap-1 cursor-pointer transition-opacity hover:opacity-85"
+              style={{
+                backgroundColor: inCart ? theme.primary : theme.surfaceMutedBg,
+                color: inCart ? theme.primaryText : theme.ink,
+              }}
+            >
+              {inCart ? <Check className="h-3 w-3" /> : <ShoppingBag className="h-3 w-3" />}
+              <span>{inCart ? "No carrinho" : "Comprar"}</span>
+            </button>
+          )}
         </div>
       </div>
     </motion.div>
@@ -118,6 +155,10 @@ export function SearchResultsGrid({
   onOpenImage,
   imageUrlBuilder,
   theme = CLIENT_THEMES.siqui,
+  isPaidEvent = false,
+  cartIds,
+  unlockedIds,
+  onToggleCart,
 }: SearchResultsGridProps) {
   const prefersReducedMotion = useReducedMotion();
 
@@ -140,7 +181,7 @@ export function SearchResultsGrid({
           Nenhuma foto encontrada
         </h4>
         <p className="mt-1.5 text-xs sm:text-sm max-w-sm mx-auto" style={{ color: theme.inkMuted }}>
-          Tente outra foto com boa iluminação e rosto bem visível.
+          Tente adicionar uma segunda foto (como rosto de lado) ou outra selfie com boa iluminação.
         </p>
       </motion.div>
     );
@@ -167,6 +208,10 @@ export function SearchResultsGrid({
             onOpenImage={onOpenImage}
             imageUrlBuilder={imageUrlBuilder}
             theme={theme}
+            isPaidEvent={isPaidEvent}
+            inCart={Boolean(cartIds?.has(match.file_id))}
+            isUnlocked={Boolean(unlockedIds?.has(match.file_id))}
+            onToggleCart={onToggleCart}
           />
         ))}
       </div>

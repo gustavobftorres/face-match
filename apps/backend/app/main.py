@@ -14,6 +14,7 @@ from app.api.app_session import router as app_session_router
 from app.api.auth import router as auth_router
 from app.api.hub import router as hub_router
 from app.api.public_events import router as public_events_router
+from app.api.public_orders import router as public_orders_router
 from app.api.tenant_admin import public_router as tenant_logo_router
 from app.api.tenant_admin import router as tenant_admin_router
 from app.api.tenant_context import router as tenant_context_router
@@ -69,6 +70,7 @@ app.add_middleware(
 app.include_router(auth_router, prefix=f"{settings.API_V1_STR}/auth")
 app.include_router(hub_router, prefix=settings.API_V1_STR)
 app.include_router(public_events_router, prefix=settings.API_V1_STR)
+app.include_router(public_orders_router, prefix=settings.API_V1_STR)
 app.include_router(tenant_context_router, prefix=settings.API_V1_STR)
 app.include_router(app_session_router, prefix=settings.API_V1_STR)
 app.include_router(tenant_admin_router, prefix=settings.API_V1_STR)
@@ -83,7 +85,7 @@ if settings.FRONTEND_DIST:
     def frontend_page() -> FileResponse:
         return FileResponse(frontend_index, headers={"Cache-Control": "no-cache"})
 
-    for path in ("/", "/eventos/{event_slug}", "/painel", "/manage", "/admin", "/auth/callback"):
+    for path in ("/", "/cadastro", "/eventos/{event_slug}", "/painel", "/manage", "/admin", "/auth/callback"):
         app.add_api_route(path, frontend_page, methods=["GET", "HEAD"], include_in_schema=False)
 
     def frontend_file(file: Path) -> FileResponse:

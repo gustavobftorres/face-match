@@ -82,31 +82,31 @@ export default function HubSignupPage() {
   };
 
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-[#FCF9F2] text-[#211E1D]">
+    <div className="min-h-[100dvh] flex flex-col bg-[#F7F8FA] text-[#0F1115]">
       <HubHeader />
 
       <main className="flex-1 w-full py-12 sm:py-16 px-4 sm:px-6">
         <div className="mx-auto max-w-lg">
           {created ? (
-            <div className="rounded-[28px] border border-[#211E1D]/10 bg-white p-8 sm:p-10 shadow-[0_24px_70px_-34px_rgba(33,30,29,0.16)] space-y-6 text-center">
+            <div className="rounded-2xl border border-zinc-200/80 bg-white p-8 sm:p-10 shadow-[0_12px_36px_-22px_rgba(15,17,21,0.18)] space-y-6 text-center">
               <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#DCFCE7] text-[#166534]">
                 <CheckCircle2 className="h-7 w-7" />
               </div>
 
               <div className="space-y-2">
-                <h1 className="text-2xl font-semibold tracking-[-0.025em] text-[#211E1D]">
+                <h1 className="text-2xl font-semibold tracking-[-0.025em] text-[#0F1115]">
                   Espaço criado para {created.name}
                 </h1>
-                <p className="text-sm text-[#6E675F]">
+                <p className="text-sm text-[#5C6470]">
                   Seu subdomínio já está ativo. Entre no painel com o e-mail e a senha cadastrados para personalizar sua marca e publicar seu primeiro álbum.
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-[#211E1D]/10 bg-[#FCF9F2] p-4 space-y-1 text-left">
-                <p className="text-[11px] uppercase tracking-wider text-[#6E675F]">
+              <div className="rounded-xl border border-zinc-200 bg-[#F7F8FA] p-4 space-y-1 text-left">
+                <p className="text-[11px] uppercase tracking-wider text-[#5C6470]">
                   Endereço da sua vitrine
                 </p>
-                <p className="text-sm font-mono font-medium text-[#211E1D] break-all">
+                <p className="text-sm font-mono font-medium text-[#0F1115] break-all">
                   {created.url}
                 </p>
               </div>
@@ -114,33 +114,33 @@ export default function HubSignupPage() {
               <div className="flex flex-col sm:flex-row gap-3 justify-center">
                 <a
                   href={created.panel_url}
-                  className="inline-flex items-center justify-center gap-2 h-11 px-6 rounded-full bg-[#211E1D] text-[#FCF9F2] text-sm font-medium hover:bg-[#383331] transition-colors"
+                  className="inline-flex items-center justify-center gap-2 h-11 px-6 rounded-xl bg-[#0F1115] text-white text-sm font-medium hover:bg-zinc-800 transition-colors"
                 >
                   <span>Acessar meu painel</span>
                   <ArrowUpRight className="h-4 w-4" />
                 </a>
                 <a
                   href={created.url}
-                  className="inline-flex items-center justify-center h-11 px-5 rounded-full border border-[#211E1D]/15 text-sm font-medium text-[#211E1D] hover:border-[#211E1D]/35 transition-colors"
+                  className="inline-flex items-center justify-center h-11 px-5 rounded-xl border border-zinc-200 text-sm font-medium text-[#0F1115] hover:bg-zinc-50 transition-colors"
                 >
                   Abrir vitrine
                 </a>
               </div>
             </div>
           ) : (
-            <div className="rounded-[28px] border border-[#211E1D]/10 bg-white p-6 sm:p-9 shadow-[0_24px_70px_-34px_rgba(33,30,29,0.16)] space-y-6">
+            <div className="rounded-2xl border border-zinc-200/80 bg-white p-6 sm:p-9 shadow-[0_12px_36px_-22px_rgba(15,17,21,0.18)] space-y-6">
               <div className="space-y-1.5">
-                <h1 className="text-2xl font-semibold tracking-[-0.025em] text-[#211E1D]">
+                <h1 className="text-2xl font-semibold tracking-[-0.025em] text-[#0F1115]">
                   Crie seu espaço no Face Match
                 </h1>
-                <p className="text-sm text-[#6E675F]">
-                  Subdomínio próprio, identidade visual personalizável, galerias gratuitas ou pagas com busca facial.
+                <p className="text-sm text-[#5C6470]">
+                  Subdomínio próprio, identidade visual personalizável e galerias gratuitas ou pagas.
                 </p>
               </div>
 
               <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
                 <div className="space-y-1.5">
-                  <label htmlFor="signup-name" className="block text-xs font-medium text-[#211E1D]">
+                  <label htmlFor="signup-name" className="block text-xs font-medium text-[#0F1115]">
                     Nome da marca, produtora ou fotógrafo
                   </label>
                   <input
@@ -155,12 +155,12 @@ export default function HubSignupPage() {
                       if (!slugTouched) setSlug(slugify(next));
                     }}
                     placeholder="Ex.: Ilha Run Fotos"
-                    className="w-full h-11 px-3.5 rounded-xl border border-[#211E1D]/15 bg-[#FCF9F2] text-sm text-[#211E1D]"
+                    className="w-full h-11 px-3.5 rounded-xl border border-zinc-200 bg-[#F7F8FA] text-sm text-[#0F1115] focus:bg-white focus:outline-none focus:border-[#0F1115]/40"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="signup-slug" className="block text-xs font-medium text-[#211E1D]">
+                  <label htmlFor="signup-slug" className="block text-xs font-medium text-[#0F1115]">
                     Subdomínio (slug)
                   </label>
                   <input
@@ -176,22 +176,22 @@ export default function HubSignupPage() {
                       setSlug(event.target.value.toLowerCase());
                     }}
                     placeholder="ilha-run-fotos"
-                    className="w-full h-11 px-3.5 rounded-xl border border-[#211E1D]/15 bg-[#FCF9F2] text-sm font-mono text-[#211E1D]"
+                    className="w-full h-11 px-3.5 rounded-xl border border-zinc-200 bg-[#F7F8FA] text-sm font-mono text-[#0F1115] focus:bg-white focus:outline-none focus:border-[#0F1115]/40"
                   />
-                  <p className="text-[11px] font-mono text-[#6E675F]">
+                  <p className="text-[11px] font-mono text-[#5C6470]">
                     Endereço: {previewSlug}.{baseDomain}
                   </p>
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="signup-category" className="block text-xs font-medium text-[#211E1D]">
+                  <label htmlFor="signup-category" className="block text-xs font-medium text-[#0F1115]">
                     Categoria principal
                   </label>
                   <select
                     id="signup-category"
                     value={category}
                     onChange={(event) => setCategory(event.target.value as TenantCategory)}
-                    className="w-full h-11 px-3.5 rounded-xl border border-[#211E1D]/15 bg-[#FCF9F2] text-sm text-[#211E1D]"
+                    className="w-full h-11 px-3.5 rounded-xl border border-zinc-200 bg-[#F7F8FA] text-sm text-[#0F1115] focus:bg-white focus:outline-none focus:border-[#0F1115]/40"
                   >
                     {CATEGORY_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -202,7 +202,7 @@ export default function HubSignupPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="signup-email" className="block text-xs font-medium text-[#211E1D]">
+                  <label htmlFor="signup-email" className="block text-xs font-medium text-[#0F1115]">
                     E-mail do administrador
                   </label>
                   <input
@@ -212,12 +212,12 @@ export default function HubSignupPage() {
                     value={ownerEmail}
                     onChange={(event) => setOwnerEmail(event.target.value)}
                     placeholder="voce@suamarca.com.br"
-                    className="w-full h-11 px-3.5 rounded-xl border border-[#211E1D]/15 bg-[#FCF9F2] text-sm text-[#211E1D]"
+                    className="w-full h-11 px-3.5 rounded-xl border border-zinc-200 bg-[#F7F8FA] text-sm text-[#0F1115] focus:bg-white focus:outline-none focus:border-[#0F1115]/40"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="signup-password" className="block text-xs font-medium text-[#211E1D]">
+                  <label htmlFor="signup-password" className="block text-xs font-medium text-[#0F1115]">
                     Senha de acesso (mínimo 8 caracteres)
                   </label>
                   <input
@@ -229,16 +229,16 @@ export default function HubSignupPage() {
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
                     placeholder="••••••••"
-                    className="w-full h-11 px-3.5 rounded-xl border border-[#211E1D]/15 bg-[#FCF9F2] text-sm text-[#211E1D]"
+                    className="w-full h-11 px-3.5 rounded-xl border border-zinc-200 bg-[#F7F8FA] text-sm text-[#0F1115] focus:bg-white focus:outline-none focus:border-[#0F1115]/40"
                   />
                 </div>
 
-                <label className="flex items-start gap-2.5 rounded-xl border border-[#211E1D]/10 bg-[#FCF9F2] p-3 text-xs text-[#6E675F] cursor-pointer">
+                <label className="flex items-start gap-2.5 rounded-xl border border-zinc-200 bg-[#F7F8FA] p-3 text-xs text-[#5C6470] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={listedOnHub}
                     onChange={(event) => setListedOnHub(event.target.checked)}
-                    className="mt-0.5 h-4 w-4 rounded accent-[#211E1D]"
+                    className="mt-0.5 h-4 w-4 rounded accent-[#0F1115]"
                   />
                   <span>
                     Exibir minha marca e álbuns publicados na vitrine pública do Hub Face Match. (Desmarque para acesso apenas por link direto.)
@@ -248,7 +248,7 @@ export default function HubSignupPage() {
                 <button
                   type="submit"
                   disabled={busy}
-                  className="w-full inline-flex items-center justify-center gap-2 h-11 px-5 rounded-full bg-[#211E1D] text-[#FCF9F2] text-sm font-medium hover:bg-[#383331] transition-colors disabled:opacity-50 cursor-pointer"
+                  className="w-full inline-flex items-center justify-center gap-2 h-11 px-5 rounded-xl bg-[#0F1115] text-white text-sm font-medium hover:bg-zinc-800 transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {busy && <Loader2 className="h-4 w-4 animate-spin" />}
                   <span>{busy ? "Criando espaço..." : "Criar meu espaço"}</span>

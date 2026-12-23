@@ -4,8 +4,8 @@
 Minimal, high-performance UI sections for the Face Match Business Hub.
 
 ## Files
-- `hub-header.tsx`: Clean 64px header with the optical-aperture `FaceMatchMark` logo and wordmark.
-- `hub-hero.tsx`: Centered editorial hero with `AntigravityParticles` and `SquiggleUnderline`.
-- `client-showcase-grid.tsx`: Clean 3-column tactile white cards presenting each client's real logo, name, and concise availability status with zero-flash hover preconnect and tinted subdomain transitions.
-- `recent-events-strip.tsx`: Centered pill strip for jumping directly into published event albums.
-- `hub-footer.tsx`: Structured Hub footer with navigation links, LGPD privacy badge, and copyright notice.
+- `hub-header.tsx`: Scroll-revealed fixed header on `/` (hidden at the top of the page, fades in after scrolling with `FaceMatchMark` and compact search, no signup CTA); always visible with back link on `/cadastro`.
+- `hub-hero.tsx`: Centered hero with `FaceMatchMark`, `SquiggleUnderline`, search bar, and quick suggestion chips.
+- `hub-sidebar.tsx`: Desktop sticky sidebar and mobile horizontal category bar with live category counts, availability filter, and direct macro client suggestions.
+- `client-showcase-grid.tsx`: Instant CSS-transitioned white brand cards presenting each macro client's real logo, category badge, name, and album availability count with zero-flash hover preconnect and tinted subdomain transitions.
+- `hub-footer.tsx`: Minimal Hub footer with brand link, navigation links, and copyright notice.

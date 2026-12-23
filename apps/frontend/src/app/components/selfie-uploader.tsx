@@ -17,6 +17,7 @@ interface SelfieUploaderProps {
   isSearching?: boolean;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   cameraInputRef: React.RefObject<HTMLInputElement | null>;
+  onOpenCamera?: () => void;
   theme?: ClientThemeConfig;
 }
 
@@ -27,8 +28,16 @@ export function SelfieUploader({
   isSearching,
   fileInputRef,
   cameraInputRef,
+  onOpenCamera,
   theme = CLIENT_THEMES.siqui,
 }: SelfieUploaderProps) {
+  const triggerCamera = () => {
+    if (onOpenCamera) {
+      onOpenCamera();
+      return;
+    }
+    cameraInputRef.current?.click();
+  };
   const prefersReducedMotion = useReducedMotion();
   const [dragOver, setDragOver] = useState(false);
   const [previewUrls, setPreviewUrls] = useState<string[]>([]);
@@ -120,7 +129,7 @@ export function SelfieUploader({
                     variant="outline"
                     size="sm"
                     disabled={isSearching}
-                    onClick={() => cameraInputRef.current?.click()}
+                    onClick={triggerCamera}
                     className="min-h-[34px] text-xs"
                   >
                     <Plus className="h-3.5 w-3.5" style={{ color: theme.primary }} />
@@ -180,7 +189,7 @@ export function SelfieUploader({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => cameraInputRef.current?.click()}
+                onClick={triggerCamera}
                 className="w-full sm:w-auto min-h-[40px]"
               >
                 <Camera className="h-3.5 w-3.5" style={{ color: theme.primary }} />

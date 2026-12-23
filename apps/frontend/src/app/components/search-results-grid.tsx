@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { Check, Download, ExternalLink, ShoppingBag } from "lucide-react";
+import { Check, Download, ShoppingBag } from "lucide-react";
 import { FaceSearchMatch } from "@/lib/types";
 import { ImageVariant } from "@/lib/tenant-api";
 import { ClientBrandMark } from "@/themes/brand-marks";
@@ -18,6 +18,7 @@ interface SearchResultsGridProps {
   matches: FaceSearchMatch[];
   review?: boolean;
   onOpenImage: (match: FaceSearchMatch) => void;
+  onShareImage?: (match: FaceSearchMatch) => void;
   imageUrlBuilder: ImageUrlBuilder;
   theme?: ClientThemeConfig;
   isPaidEvent?: boolean;
@@ -107,16 +108,7 @@ function MatchPhotoCard({
           {match.file_name}
         </span>
 
-        <div className="flex items-center gap-0.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => onOpenImage(match)}
-            aria-label="Visualizar foto"
-            className="inline-flex items-center justify-center h-8 w-8 sm:h-7 sm:w-7 rounded-full transition-colors cursor-pointer hover:opacity-80"
-            style={{ color: theme.inkMuted }}
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-          </button>
+        <div className="flex items-center shrink-0">
           {canDownloadDirectly ? (
             <a
               href={downloadUrl}

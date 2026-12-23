@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowRight, Search, ShieldCheck, ShoppingBag } from "lucide-react";
+import { ArrowRight, Search, ShoppingBag } from "lucide-react";
 import { toast } from "sonner";
 import {
   ApiError,
@@ -22,10 +22,13 @@ import { resolveEventSelection } from "@/lib/event-selection";
 import { resolveClientTheme, resolveThemeByKey } from "@/themes/registry";
 import { fadeInUp } from "@/lib/animations";
 import { AlbumPreviewStrip } from "@/app/components/album-preview-strip";
+import { CameraCaptureModal } from "@/app/components/camera-capture-modal";
 import { SelfieUploader } from "@/app/components/selfie-uploader";
 import { SearchResultsPanel } from "@/app/components/search-results-panel";
-import { ImageDetailModal } from "@/app/components/image-detail-modal";
+import { ImageDetailModal, ImageModalMode } from "@/app/components/image-detail-modal";
 import { CartCheckoutModal } from "@/app/components/cart-checkout-modal";
+import { resolveShareBrandProfile } from "@/lib/share-studio/registry";
+import { detectMobilePlatform } from "@/lib/share-studio/export";
 import { ClientShell } from "./components/client-shell";
 import { ClientHero } from "./components/client-hero";
 import { EventSelector } from "./components/event-selector";
@@ -59,12 +62,14 @@ export default function ClientHubPage() {
   const [isSearching, setIsSearching] = useState(false);
   const [searchResponse, setSearchResponse] = useState<SearchResponse | null>(null);
   const [activeModalImage, setActiveModalImage] = useState<FaceSearchMatch | null>(null);
+  const [modalInitialMode, setModalInitialMode] = useState<ImageModalMode>("view");
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [linkedEventUnavailable, setLinkedEventUnavailable] = useState(false);
   const [cartIds, setCartIds] = useState<string[]>([]);
   const [unlockedGrants, setUnlockedGrants] = useState<Record<string, string>>({});
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const preparedSelfies = useRef<Map<File, Promise<string | null>>>(new Map());
   const searchRequestRef = useRef(0);
   const selectedEventIdRef = useRef<string | null>(null);
@@ -73,6 +78,8 @@ export default function ClientHubPage() {
     () => (tenant ? resolveClientTheme(tenant) : resolveThemeByKey(inferClientSlugFromHost())),
     [tenant]
   );
+
+  const shareProfile = useMemo(() => resolveShareBrandProfile(tenant, theme), [tenant, theme]);
 
   const invalidateSearch = useCallback(() => {
     searchRequestRef.current += 1;
@@ -136,6 +143,22 @@ export default function ClientHubPage() {
     if (eventSlug && eventSlug !== eventItem.slug) {
       navigate(`/eventos/${eventItem.slug}`, { replace: true });
     }
+  };
+
+  const handleOpenCamera = () => {
+    if (selectedFiles.length >= MAX_SELFIES) {
+      toast.info(`Você pode enviar até ${MAX_SELFIES} selfies por busca.`);
+      scrollToStudio();
+      return;
+    }
+    const isMobile = detectMobilePlatform() !== "desktop";
+    const supportsLiveCamera =
+      typeof navigator !== "undefined" && typeof navigator.mediaDevices?.getUserMedia === "function";
+    if (!isMobile && supportsLiveCamera) {
+      setCameraOpen(true);
+      return;
+    }
+    cameraInputRef.current?.click();
   };
 
   const handleAddFiles = (incoming: File[]) => {
@@ -304,7 +327,7 @@ export default function ClientHubPage() {
         theme={theme}
         hasEvents={events.length > 0}
         onQuickUpload={() => fileInputRef.current?.click()}
-        onQuickCamera={() => cameraInputRef.current?.click()}
+        onQuickCamera={handleOpenCamera}
         onJumpToStudio={scrollToStudio}
       />
 
@@ -350,7 +373,15 @@ export default function ClientHubPage() {
                   />
                 </div>
               </div>
-              {selectedEvent && isPaidEvent && (
+              <CameraCaptureModal
+        open={cameraOpen}
+        theme={theme}
+        onClose={() => setCameraOpen(false)}
+        onCapture={(file) => handleAddFiles([file])}
+        onFallbackToGallery={() => fileInputRef.current?.click()}
+      />
+
+      {selectedEvent && isPaidEvent && (
                 <div
                   className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium shrink-0"
                   style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg, color: theme.ink }}
@@ -410,6 +441,7 @@ export default function ClientHubPage() {
                     isSearching={isSearching}
                     fileInputRef={fileInputRef}
                     cameraInputRef={cameraInputRef}
+                    onOpenCamera={handleOpenCamera}
                     theme={theme}
                   />
 
@@ -461,10 +493,6 @@ export default function ClientHubPage() {
                       </>
                     )}
                   </button>
-                  <p className="flex items-center justify-center gap-1.5 text-[11px]" style={{ color: theme.inkMuted }}>
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    <span>Busca privada sem login · selfie descartada após o resultado</span>
-                  </p>
                 </div>
               </div>
 
@@ -503,7 +531,18 @@ export default function ClientHubPage() {
                 <SearchResultsPanel
                   isSearching={isSearching}
                   searchResponse={searchResponse}
-                  onOpenImage={(match) => setActiveModalImage(match)}
+                  onOpenImage={(match) => {
+                    setModalInitialMode("view");
+                    setActiveModalImage(match);
+                  }}
+                  onShareImage={
+                    shareProfile.enabled
+                      ? (match) => {
+                          setModalInitialMode("studio");
+                          setActiveModalImage(match);
+                        }
+                      : undefined
+                  }
                   imageUrlBuilder={imageUrlBuilder}
                   theme={theme}
                   isPaidEvent={isPaidEvent}
@@ -520,6 +559,9 @@ export default function ClientHubPage() {
       <ImageDetailModal
         match={activeModalImage}
         eventId={resultsEventId}
+        eventName={selectedEvent?.name}
+        tenant={tenant}
+        initialMode={modalInitialMode}
         onClose={() => setActiveModalImage(null)}
         imageUrlBuilder={imageUrlBuilder}
         theme={theme}
@@ -527,6 +569,14 @@ export default function ClientHubPage() {
         inCart={Boolean(activeModalImage && cartSet.has(activeModalImage.file_id))}
         isUnlocked={Boolean(activeModalImage && unlockedSet.has(activeModalImage.file_id))}
         onToggleCart={toggleCart}
+      />
+
+      <CameraCaptureModal
+        open={cameraOpen}
+        theme={theme}
+        onClose={() => setCameraOpen(false)}
+        onCapture={(file) => handleAddFiles([file])}
+        onFallbackToGallery={() => fileInputRef.current?.click()}
       />
 
       {selectedEvent && isPaidEvent && (

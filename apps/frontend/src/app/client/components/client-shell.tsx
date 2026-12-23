@@ -1,6 +1,6 @@
 import React, { useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { ArrowLeft, Instagram, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Instagram } from "lucide-react";
 import { Tenant } from "@/lib/tenant-api";
 import { inferClientSlugFromHost, rememberCanvasColor, resolveHubUrl } from "@/lib/host";
 import { ClientFooterBand, ClientLogo, FaceMatchMark } from "@/themes/brand-marks";
@@ -45,7 +45,7 @@ export function ClientShell({ tenant, theme, children }: ClientShellProps) {
               href={hubUrl}
               title="Face Match"
               onMouseEnter={() => prefetchOrigin(hubUrl)}
-              onClick={(event) => navigateWithTransition(event, hubUrl, "#FCF9F2")}
+              onClick={(event) => navigateWithTransition(event, hubUrl, "#F7F8FA")}
               className="inline-flex items-center gap-2 shrink-0 hover:opacity-75 transition-opacity"
             >
               <FaceMatchMark size={26} />
@@ -135,30 +135,18 @@ export function ClientShell({ tenant, theme, children }: ClientShellProps) {
               )}
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center gap-4 md:gap-6">
-              <div
-                className="inline-flex items-start gap-2 rounded-xl border px-3.5 py-2.5 max-w-xs"
-                style={{ borderColor: theme.border, backgroundColor: theme.canvasBg }}
+            {tenant?.instagram_url && (
+              <a
+                href={tenant.instagram_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-medium hover:opacity-75 transition-opacity shrink-0"
+                style={{ color: theme.ink }}
               >
-                <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5" style={{ color: theme.primary }} />
-                <p className="text-[11px] leading-relaxed" style={{ color: theme.inkMuted }}>
-                  Selfies processadas apenas em tempo real para localizar suas fotos, sem armazenamento (LGPD).
-                </p>
-              </div>
-
-              {tenant?.instagram_url && (
-                <a
-                  href={tenant.instagram_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs font-medium hover:opacity-75 transition-opacity shrink-0"
-                  style={{ color: theme.ink }}
-                >
-                  <Instagram className="h-3.5 w-3.5" />
-                  <span>Instagram</span>
-                </a>
-              )}
-            </div>
+                <Instagram className="h-3.5 w-3.5" />
+                <span>Instagram</span>
+              </a>
+            )}
           </div>
 
           <div
@@ -166,17 +154,16 @@ export function ClientShell({ tenant, theme, children }: ClientShellProps) {
             style={{ borderColor: theme.border, color: theme.inkMuted }}
           >
             <span>
-              © {currentYear} {displayName}. Todos os direitos reservados.
+              © {currentYear} {displayName}
             </span>
 
             <a
               href={hubUrl}
               onMouseEnter={() => prefetchOrigin(hubUrl)}
-              onClick={(event) => navigateWithTransition(event, hubUrl, "#FCF9F2")}
+              onClick={(event) => navigateWithTransition(event, hubUrl, "#F7F8FA")}
               className="inline-flex items-center gap-1.5 hover:opacity-80 transition-opacity"
               style={{ color: theme.inkMuted }}
             >
-              <span>Tecnologia</span>
               <FaceMatchMark size={16} />
               <strong style={{ color: theme.ink }}>Face Match</strong>
             </a>

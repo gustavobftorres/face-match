@@ -11,6 +11,7 @@ interface SearchResultsPanelProps {
   isSearching: boolean;
   searchResponse: SearchResponse | null;
   onOpenImage: (match: FaceSearchMatch) => void;
+  onShareImage?: (match: FaceSearchMatch) => void;
   imageUrlBuilder: ImageUrlBuilder;
   theme?: ClientThemeConfig;
   isPaidEvent?: boolean;
@@ -23,6 +24,7 @@ export function SearchResultsPanel({
   isSearching,
   searchResponse,
   onOpenImage,
+  onShareImage,
   imageUrlBuilder,
   theme = CLIENT_THEMES.siqui,
   isPaidEvent = false,
@@ -76,6 +78,7 @@ export function SearchResultsPanel({
           <GroupedResults
             response={searchResponse}
             onOpenImage={onOpenImage}
+            onShareImage={onShareImage}
             imageUrlBuilder={imageUrlBuilder}
             theme={theme}
             isPaidEvent={isPaidEvent}
@@ -115,7 +118,7 @@ function GroupedResults({
   ...gridProps
 }: Pick<
   SearchResultsPanelProps,
-  "onOpenImage" | "imageUrlBuilder" | "isPaidEvent" | "cartIds" | "unlockedIds" | "onToggleCart"
+  "onOpenImage" | "onShareImage" | "imageUrlBuilder" | "isPaidEvent" | "cartIds" | "unlockedIds" | "onToggleCart"
 > & {
   response: SearchResponse;
   theme: ClientThemeConfig;

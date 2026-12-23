@@ -1,44 +1,54 @@
-import { Link } from "react-router-dom";
-import { ShieldCheck } from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
 import { FaceMatchMark } from "@/themes/brand-marks";
 
 export function HubFooter() {
+  const { pathname } = useLocation();
   const currentYear = new Date().getFullYear();
 
+  const scrollToClients = () => {
+    const target = document.getElementById("clientes");
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth" });
+    } else {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
   return (
-    <footer className="mt-16 border-t border-[#211E1D]/10 bg-white/70">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 py-8 sm:py-10 space-y-6">
-        <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
-          <div className="space-y-2 max-w-sm">
-            <Link to="/" className="inline-flex items-center gap-2 text-[#211E1D] hover:opacity-80 transition-opacity">
+    <footer className="mt-16 border-t border-zinc-200/80 bg-white">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 py-8 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <Link to="/" className="inline-flex items-center gap-2 text-[#0F1115] hover:opacity-80 transition-opacity">
               <FaceMatchMark size={24} />
               <span className="text-sm font-semibold tracking-[-0.02em]">Face Match</span>
             </Link>
-            <p className="text-xs leading-relaxed text-[#6E675F]">
-              Encontre suas fotos de eventos, corridas, comunidades e festas em segundos usando reconhecimento facial.
-            </p>
+            <p className="text-xs text-[#5C6470]">Encontre suas fotos em segundos.</p>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6">
-            <nav className="flex items-center gap-4 text-xs font-medium text-[#211E1D]">
+          <nav className="flex items-center gap-5 text-xs font-medium text-[#0F1115]">
+            {pathname === "/" ? (
+              <button
+                type="button"
+                onClick={scrollToClients}
+                className="hover:opacity-70 transition-opacity cursor-pointer"
+              >
+                Clientes
+              </button>
+            ) : (
               <Link to="/" className="hover:opacity-70 transition-opacity">
-                Clientes e álbuns
+                Clientes
               </Link>
-              <Link to="/cadastro" className="hover:opacity-70 transition-opacity">
-                Para produtoras e fotógrafos
-              </Link>
-            </nav>
-
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-[#211E1D]/10 bg-[#FCF9F2] px-3 py-1.5 text-[11px] text-[#6E675F]">
-              <ShieldCheck className="h-3.5 w-3.5 text-[#E6511A] shrink-0" />
-              <span>LGPD · selfies nunca armazenadas</span>
-            </div>
-          </div>
+            )}
+            <Link to="/cadastro" className="hover:opacity-70 transition-opacity">
+              Criar meu espaço
+            </Link>
+          </nav>
         </div>
 
-        <div className="pt-5 border-t border-[#211E1D]/8 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-[#6E675F]">
-          <span>© {currentYear} Face Match. Todos os direitos reservados.</span>
-          <span>Florianópolis · Brasil</span>
+        <div className="pt-4 border-t border-zinc-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-[#5C6470]">
+          <span>© {currentYear} Face Match</span>
+          <span>Florianópolis, SC</span>
         </div>
       </div>
     </footer>

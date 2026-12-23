@@ -1,4 +1,6 @@
 import re
+import threading
+import time
 
 import psycopg
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -14,11 +16,31 @@ from app.services.password_service import hash_password
 router = APIRouter()
 _EMAIL = re.compile(r'^[^@\s,;<>()\[\]\\"]{1,64}@[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?\.[a-z]{2,}$')
 VALID_CATEGORIES = frozenset({"esportes", "festas", "comunidades", "corporativo"})
+_HUB_CACHE_TTL_SECONDS = 15.0
+_hub_cache_lock = threading.Lock()
+_hub_cache_rows: list | None = None
+_hub_cache_expires_at = 0.0
+
+
+def invalidate_hub_cache() -> None:
+    global _hub_cache_rows, _hub_cache_expires_at
+    with _hub_cache_lock:
+        _hub_cache_rows = None
+        _hub_cache_expires_at = 0.0
 
 
 def fetch_hub_client_rows():
+    global _hub_cache_rows, _hub_cache_expires_at
+    now = time.monotonic()
+    with _hub_cache_lock:
+        if _hub_cache_rows is not None and now < _hub_cache_expires_at:
+            return _hub_cache_rows
     with pooled_connection(settings.DATABASE_URL) as conn:
-        return conn.execute("SELECT * FROM public.list_public_hub_clients()").fetchall()
+        rows = conn.execute("SELECT * FROM public.list_public_hub_clients()").fetchall()
+    with _hub_cache_lock:
+        _hub_cache_rows = rows
+        _hub_cache_expires_at = time.monotonic() + _HUB_CACHE_TTL_SECONDS
+    return rows
 
 
 def build_client_origin(request: Request, slug: str, primary_hostname: str | None) -> tuple[str, str]:
@@ -142,6 +164,7 @@ def hub_signup(body: HubSignupRequest, request: Request):
             raise HTTPException(409, "Este e-mail já está cadastrado.") from None
         raise HTTPException(409, "Este endereço (slug) já está em uso.") from None
 
+    invalidate_hub_cache()
     tenant_id = str(row[0])
     return {
         "tenant_id": tenant_id,

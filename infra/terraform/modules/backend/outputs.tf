@@ -1,0 +1,47 @@
+output "instance_id" {
+  value = aws_instance.backend.id
+}
+
+output "instance_arn" {
+  value = aws_instance.backend.arn
+}
+
+output "instance_role_arn" {
+  value = aws_iam_role.instance.arn
+}
+
+output "public_ip" {
+  value = aws_eip.backend.public_ip
+}
+
+output "origin_domain_name" {
+  value = aws_eip.backend.public_dns
+}
+
+output "api_origin_port" {
+  value = var.api_origin_port
+}
+
+output "ecr_repository_url" {
+  value = aws_ecr_repository.backend.repository_url
+}
+
+output "ecr_repository_arn" {
+  value = aws_ecr_repository.backend.arn
+}
+
+output "parameter_path" {
+  value = var.parameter_path
+}
+
+output "parameter_arn_prefix" {
+  value = local.parameter_arn_prefix
+}
+
+output "app_directory" {
+  value = var.app_directory
+}
+
+output "host_data_directory" {
+  value = local.host_data_directory
+}

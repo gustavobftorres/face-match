@@ -1,0 +1,54 @@
+variable "name_prefix" {
+  type = string
+}
+
+variable "github_repository" {
+  type = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", var.github_repository))
+    error_message = "github_repository must look like owner/name."
+  }
+}
+
+variable "github_environment" {
+  type    = string
+  default = "production"
+}
+
+variable "deploy_branch" {
+  type    = string
+  default = "main"
+}
+
+variable "frontend_bucket_arn" {
+  type = string
+}
+
+variable "distribution_arn" {
+  type = string
+}
+
+variable "ecr_repository_arn" {
+  type = string
+}
+
+variable "instance_arn" {
+  type = string
+}
+
+variable "frontend_parameter_arn_prefix" {
+  type = string
+}
+
+variable "parameter_root_arn_prefix" {
+  type = string
+}
+
+variable "state_bucket_name" {
+  type = string
+}
+
+variable "state_key" {
+  type = string
+}

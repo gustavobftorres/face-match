@@ -1,0 +1,47 @@
+# Ambiente production
+
+Raiz Terraform da produção. Compõe `modules/backend`, `modules/edge` e `modules/ci-roles`. A sequência completa do operador está em `infra/terraform/README.md`.
+
+## Arquivos
+
+- `versions.tf`: versões e backend S3 parcial (`key`, `encrypt`, `use_lockfile`). O bucket e a região chegam por `-backend-config`, então o nome do bucket não fica no repositório.
+- `providers.tf`: provider da região escolhida e o alias `us_east_1` para o certificado do CloudFront, ambos com `default_tags`.
+- `main.tf`: composição e caminhos SSM (`/<project>/<environment>/backend` e `/frontend`). A chave do estado aparece em `versions.tf` e em `local.state_key`, porque blocos de backend não aceitam expressões; mantenha as duas iguais.
+- `variables.tf`, `outputs.tf`.
+- `terraform.tfvars.example`, `backend.hcl.example`: modelos. As cópias reais (`terraform.tfvars`, `backend.hcl`) são ignoradas pelo git.
+- `.terraform.lock.hcl`: versões travadas do provider para Linux e macOS, versionado.
+- `tests/`: testes de plano da composição.
+
+## Entradas principais
+
+| Variável | Padrão | Uso |
+|---|---|---|
+| `state_bucket_name` | — | Bucket criado pelo bootstrap; define o alcance dos papéis de Terraform. |
+| `aws_region` | `us-east-1` | Região da instância, ECR e SSM. Alinhe com a região do Neon. |
+| `domain_name` | `null` | Domínio opcional. |
+| `create_hosted_zone` | `true` | Criar a zona ou usar uma existente. |
+| `instance_type` | `t3.medium` | Tipo da instância. |
+| `cpu_credits` | `standard` | Modo de créditos de CPU; `unlimited` cobra o excedente. |
+| `subnet_id` | `null` | Fixe após o primeiro apply para que trocar `instance_type` não mova a instância de subnet. |
+| `github_repository` | `gustavobftorres/face-match` | Repositório autorizado no OIDC. |
+| `github_environment`, `deploy_branch` | `production`, `main` | Restrições de confiança. |
+| `google_client_id`, `google_redirect_uri` | `null` | Login Google e OAuth do Drive. |
+| `allowed_origins` | `[]` | CORS; vazio porque a origem é a mesma. |
+| `secret_parameter_names` | `DATABASE_URL`, `GOOGLE_CLIENT_SECRET` | Placeholders SecureString. |
+| `extra_backend_parameters` | `{}` | Outras variáveis de `app/core/config.py`, por exemplo `DB_POOL_MAX_SIZE` ou `PUBLIC_SEARCH_MAX_DISTANCE`. |
+
+As demais (`project`, `environment`, `root_volume_size_gb`, `swap_size_gb`, `api_origin_port`, `price_class`) estão em `variables.tf`.
+
+## Saídas
+
+`site_url`, `hub_hosts`, `app_base_domain`, `distribution_id`, `distribution_domain_name`, `frontend_bucket_name`, `route53_name_servers`, `ecr_repository_url`, `instance_id`, `instance_public_ip`, `api_origin_domain_name`, `app_directory`, `backend_parameter_path`, `frontend_parameter_path`, `deploy_role_arn`, `terraform_plan_role_arn`, `terraform_apply_role_arn`.
+
+## Execução
+
+```bash
+terraform init -backend-config="bucket=<state_bucket_name>" -backend-config="region=<aws_region>"
+terraform plan
+terraform apply
+```
+
+Ou copie `backend.hcl.example` para `backend.hcl` e use `terraform init -backend-config=backend.hcl`.

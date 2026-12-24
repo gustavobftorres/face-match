@@ -24,3 +24,11 @@ evaluation-manifest.toml
 evaluation-manifest-*.toml
 !evaluation-manifest.example.toml
 .neon
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
+backend.hcl
+crash.log
+infra/terraform/modules/**/.terraform.lock.hcl

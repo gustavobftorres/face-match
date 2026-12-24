@@ -131,6 +131,16 @@ The Siqui pilot sets PUBLIC_SEARCH_PRIMARY_DISTANCE to 0.50 (exclusive) and PUBL
 - **Initial Rollout:** Enabled on `siqui` with four groovy visual presets (`Ondas Siqui`, `Mosaico Cores`, `Polaroid Pista`, `Selo Siqui`) across Stories (9:16), Feed (4:5), and Square (1:1) formats. Other tenants (`anyclub`, `apogee`, `custom`) stay disabled in the registry until their own preset packs are added.
 - **Media Export & Delivery:** Renders high-resolution static PNGs and 5-second seamless-loop animated frame videos (`canvas.captureStream(30)` + `MediaRecorder` preferring `video/mp4` with `video/webm` fallback). Shares via Web Share API Level 2 (`navigator.share({ files })`) for native Stories/WhatsApp sheets on mobile, falling back to automatic download + WhatsApp link on desktop. Respects paid-event locks (`!isPaidEvent || isUnlocked`).
 
+### ADR-015: AWS Deployment with CloudFront, a Single EC2 Instance and Terraform
+
+- **Decision:** One CloudFront distribution serves every hostname. The default behavior reads the Vite build from a private S3 bucket (OAC), with a viewer-request function rewriting extensionless paths to `/index.html`; no distribution-wide error rewriting, so API `404`s pass through. `/api/*` goes uncached to a single EC2 instance running API, Celery worker, Beat and Redis under Docker Compose, with the viewer `Host`, cookies and query strings preserved (ADR-001, ADR-004). PostgreSQL stays on Neon. Everything is Terraform under `infra/terraform` (see `infra/terraform/README.md`).
+- **Origin hop:** CloudFront reaches the instance over HTTP on the origin port and sets `X-Forwarded-Proto: https`. The security group admits that port only from the CloudFront origin-facing prefix list. There is no SSH; operators use SSM Session Manager and IMDSv2 is required.
+- **Configuration & secrets:** Runtime settings live in SSM Parameter Store under `/<project>/<environment>/backend`. Secrets are SecureString placeholders created write-only, set out-of-band and absent from Terraform state and the repository. `DATABASE_URL` is always the `app_runtime` URL; `DATABASE_ADMIN_URL` MUST NEVER be stored on the instance or in a parameter the instance can read (ADR-002).
+- **CI access:** GitHub Actions assumes IAM roles through OIDC, with no long-lived keys: a deploy role (frontend bucket sync, invalidations, ECR push, `AWS-RunShellScript` on the instance), a Terraform plan role and a Terraform apply role. Apply trusts only the protected `production` environment; deploy and plan also trust `main`; none trusts pull requests.
+- **Optional domain:** Without `domain_name` the distribution uses its `*.cloudfront.net` certificate and the Hub answers on the distribution domain. With it, Route 53 and an ACM certificate cover the apex, `www` and wildcard client subdomains, and `HUB_HOSTS` / `APP_BASE_DOMAIN` derive from the domain.
+- **Known limitation:** `STORAGE_BACKEND=local` keeps directly uploaded media (ADR-013) on the instance root volume with no backup; replacing the instance loses it.
+- **Status:** ADR-012 remains the live deployment until cutover and is superseded then.
+
 ---
 
 ## 3. Client Onboarding & Operations Runbook

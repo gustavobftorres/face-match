@@ -1,0 +1,7 @@
+# Testes da composição
+
+`composition.tftest.hcl` planeja o ambiente inteiro com `mock_provider`, sem credenciais nem backend. Confirma que a composição não tem ciclo, que `hub_hosts` e `app_base_domain` usam o domínio da distribuição sem `domain_name` e o domínio próprio quando informado, que os name servers só aparecem para uma zona criada aqui e que `DATABASE_ADMIN_URL` é rejeitado.
+
+```bash
+cd infra/terraform/envs/production && terraform init -backend=false && terraform test
+```

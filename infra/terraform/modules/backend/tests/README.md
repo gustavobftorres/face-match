@@ -1,0 +1,9 @@
+# Testes do módulo backend
+
+`backend.tftest.hcl` planeja o módulo com `mock_provider`, sem credenciais. Verifica: listas em JSON para o pydantic-settings, cookies seguros, placeholders SecureString write-only, ausência de `DATABASE_ADMIN_URL`, IMDSv2 obrigatório, raiz gp3 cifrada de 30 GB, entrada só pela prefix list na porta da API, ECR imutável com scan, a consulta à VPC padrão sem `subnet_id`, o uso da VPC da subnet informada (sem consultas à VPC padrão) com `subnet_id`, `cpu_credits` padrão `standard`, o `name_prefix` do security group, e a rejeição de nomes de URL de banco indevidos.
+
+```bash
+cd infra/terraform/modules/backend && terraform init -backend=false && terraform test
+```
+
+O `.terraform.lock.hcl` gerado dentro do módulo é ignorado pelo git.

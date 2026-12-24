@@ -85,9 +85,9 @@ Produção acompanha `main`: depois que um PR é mesclado e o pipeline de CI daq
 
 ### Pré-requisito: regra de merge em `main`
 
-O job de deploy não pede aprovação. Quem consegue colocar um commit em `main` publica em produção, então a regra de merge é o controle. Hoje `main` não tem proteção nem ruleset, e mais de uma conta tem permissão de escrita. Crie o ruleset antes de ligar o deploy; o próprio workflow confere (`github-gate.sh protected`) e se recusa a publicar sem ele.
+O job de deploy não pede aprovação. Quem consegue colocar um commit em `main` publica em produção, então a regra de merge é o controle. Mais de uma conta tem permissão de escrita, e o ruleset `main` abaixo está ativo; o próprio workflow confere (`github-gate.sh protected`) e se recusa a publicar sem ele.
 
-O ruleset exige pull request com uma aprovação e aprovação do último push, o check `CI Pipeline` vindo do GitHub Actions, e bloqueia force-push e exclusão do branch. Só o papel de administrador do repositório pode contornar, e apenas por pull request:
+O ruleset, criado com o comando abaixo, exige pull request com uma aprovação e aprovação do último push, o check `CI Pipeline` vindo do GitHub Actions, e bloqueia force-push e exclusão do branch. Só o papel de administrador do repositório pode contornar, e apenas por pull request:
 
 ```bash
 REPO=gustavobftorres/face-match
@@ -126,7 +126,7 @@ JSON
 gh api "repos/$REPO/rules/branches/main" --jq '.[].type'
 ```
 
-`15368` é o ID do app GitHub Actions (`gh api apps/github-actions --jq .id`) e `5` é o papel de administrador do repositório. A última chamada deve listar `deletion`, `non_fast_forward`, `pull_request` e `required_status_checks`. O comando não foi executado a partir deste repositório; confira o resultado em Settings → Rules.
+`15368` é o ID do app GitHub Actions (`gh api apps/github-actions --jq .id`) e `5` é o papel de administrador do repositório. A última chamada deve listar `deletion`, `non_fast_forward`, `pull_request` e `required_status_checks`.
 
 ### Workflows
 

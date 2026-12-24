@@ -1,6 +1,6 @@
 # Terraform
 
-Requer Terraform `>= 1.11` (atributos write-only dos parâmetros secretos e `use_lockfile` no backend S3) e o provider AWS `~> 6.0`. Os arquivos `.tf` seguem a regra do repositório: zero comentários. As explicações ficam nestes READMEs.
+Requer Terraform `>= 1.11` (atributos write-only dos parâmetros secretos e `use_lockfile` no backend S3) e os providers AWS `~> 6.0` e random `~> 3.6` (segredo de origem). Os arquivos `.tf` seguem a regra do repositório: zero comentários. As explicações ficam nestes READMEs.
 
 ## Arquitetura
 
@@ -29,6 +29,7 @@ operador / job no ambiente production ── túnel SSM pela instância ──> 
 | `modules/backend/` | EC2, perfil IAM, security group, Elastic IP, ECR e parâmetros SSM do backend. |
 | `modules/database/` | RDS PostgreSQL, subnet group, security group, parameter group e parâmetros de conexão. Contém o roteiro de papéis no RDS, do túnel e da migração de dados. |
 | `modules/ci-roles/` | Papéis IAM assumidos pelo GitHub Actions via OIDC (deploy, plan, apply, migrate). |
+| `../deploy/` | Fora do Terraform: scripts que publicam o backend e o frontend e abrem o túnel do banco. |
 | `envs/production/` | Composição dos módulos, backend S3 parcial e exemplo de variáveis. |
 
 ## Sequência do operador
@@ -84,7 +85,7 @@ Use credenciais de administrador da conta AWS na máquina do operador. A região
    terraform output
    ```
    O primeiro apply cria o RDS e leva de dez a quinze minutos.
-6. Preparar o banco pelo túnel SSM, logo após o primeiro apply e antes de qualquer outra coisa ser construída sobre ele: se o dono das migrações não puder ter `BYPASSRLS`, a decisão pelo RDS precisa ser revista enquanto o banco ainda está vazio. O usuário mestre fica só na máquina do operador. O roteiro completo, com as verificações de papel exigidas pelo ADR-002, está em `modules/database/README.md`. Em um terminal, abra o túnel:
+6. (Produção: já executado; o RDS está preparado e migrado. O roteiro fica para recriar o ambiente.) Preparar o banco pelo túnel SSM, logo após o primeiro apply e antes de qualquer outra coisa ser construída sobre ele: se o dono das migrações não puder ter `BYPASSRLS`, a decisão pelo RDS precisa ser revista enquanto o banco ainda está vazio. O usuário mestre fica só na máquina do operador. O roteiro completo, com as verificações de papel exigidas pelo ADR-002, está em `modules/database/README.md`. Em um terminal, abra o túnel:
    ```bash
    aws ssm start-session --target "$(terraform output -raw instance_id)" \
      --document-name AWS-StartPortForwardingSessionToRemoteHost \
@@ -121,7 +122,7 @@ Use credenciais de administrador da conta AWS na máquina do operador. A região
    (cd ../../../../apps/backend && DATABASE_URL="$OWNER_URL" venv/bin/python -m app.db.provision_context app_runtime)
    unset PGPASSWORD OWNER_URL
    ```
-7. Gravar os segredos fora do Terraform. Os parâmetros nascem com o valor `CHANGE_ME` e o Terraform nunca mais os lê nem sobrescreve:
+7. Gravar os segredos fora do Terraform. Os parâmetros nascem com o valor `CHANGE_ME` e o Terraform nunca mais os lê nem sobrescreve. Em produção `DATABASE_URL` já guarda a URL real de runtime (versão 2 do parâmetro); o comando fica para rotação de senha ou para um ambiente novo. `GOOGLE_CLIENT_SECRET` só existe quando `google_client_id` é informado:
    ```bash
    aws ssm put-parameter --overwrite --type SecureString \
      --name /facematch/production/backend/DATABASE_URL \
@@ -130,7 +131,12 @@ Use credenciais de administrador da conta AWS na máquina do operador. A região
      --name /facematch/production/backend/GOOGLE_CLIENT_SECRET --value '<segredo>'
    ```
    `DATABASE_URL` é sempre a URL do papel `app_runtime`. A URL do dono das migrações (`DATABASE_ADMIN_URL`, o usuário mestre do RDS) nunca vai para a instância nem para o SSM; os módulos rejeitam esse nome e o papel da instância não tem acesso ao Secrets Manager.
-8. Publicar o frontend e a imagem (tarefas posteriores) e fazer o smoke test do Hub em `https://<distribution_domain_name>`. Os hosts do Hub vêm do parâmetro `HUB_HOSTS`, gerado pelo Terraform; nada é registrado no banco para eles. Apenas hostnames de clientes são vinculados a tenants, com `python -m app.db.provision_tenant --hostname ...` (`AGENTS.md` seção 3).
+8. Publicar o backend e o frontend com os scripts de `infra/deploy` (detalhes em `infra/deploy/README.md`):
+   ```bash
+   infra/deploy/deploy-backend.sh
+   infra/deploy/deploy-frontend.sh --wait
+   ```
+   Os dois dependem da distribuição CloudFront: sem ela faltam `HUB_HOSTS`, `APP_BASE_DOMAIN`, `GOOGLE_REDIRECT_URI` e os parâmetros de deploy do frontend, e os scripts param dizendo isso. O deploy do backend também recusa qualquer parâmetro ainda em `CHANGE_ME`; o placeholder de `GOOGLE_CLIENT_SECRET` só é criado quando `google_client_id` é informado, então com o login Google desligado não há nada a gravar, e com ele ligado o segredo precisa ser gravado antes do deploy. Depois faça o smoke test do Hub em `https://<distribution_domain_name>`. Os hosts do Hub vêm do parâmetro `HUB_HOSTS`, gerado pelo Terraform; nada é registrado no banco para eles. Apenas hostnames de clientes são vinculados a tenants, com `python -m app.db.provision_tenant --hostname ...` (`AGENTS.md` seção 3).
 9. No cutover, migrar os dados do Neon para o RDS seguindo a seção "Migração de dados" de `modules/database/README.md`. Até lá o piloto do ADR-012 continua sendo a implantação viva.
 10. Quando o domínio existir, defina `domain_name` e reaplique em dois passos se a zona for criada aqui, porque o certificado só valida depois que o registrador aponta para os name servers da zona:
    ```bash
@@ -156,8 +162,11 @@ Os testes usam `command = plan` e não chamam a AWS. A maioria usa `mock_provide
 
 ## Decisões e limites conhecidos
 
-- **HTTP entre CloudFront e a instância.** O CloudFront fala HTTP com o DNS público do Elastic IP na porta de origem. O security group só aceita essa porta vinda da prefix list gerenciada `com.amazonaws.global.cloudfront.origin-facing`. O trecho dentro da rede da AWS não é cifrado e qualquer distribuição CloudFront, inclusive de terceiros, alcança a porta. Cifrar exigiria um certificado para um nome próprio na instância, o que depende do domínio. Um cabeçalho secreto de origem verificado na instância fecharia o acesso de outras distribuições e fica como evolução.
-- **Esquema visto pela API.** A API recebe HTTP, mas todo visitante chega por HTTPS (`redirect-to-https`). A origem da API recebe o cabeçalho fixo `X-Forwarded-Proto: https`, e o CloudFront sobrescreve qualquer valor enviado pelo visitante. `request.url.scheme` em `app/api/hub.py` e `app/api/tenant_context.py` só passa a devolver `https` quando o processo confiar nesse cabeçalho; a tarefa do Compose habilita isso no Uvicorn. Como outras distribuições alcançam a porta, o cabeçalho informa o protocolo e não autentica a origem.
+- **HTTP entre CloudFront e a instância.** O CloudFront fala HTTP com o DNS público do Elastic IP na porta de origem. O security group só aceita essa porta vinda da prefix list gerenciada `com.amazonaws.global.cloudfront.origin-facing`. O trecho dentro da rede da AWS não é cifrado; cifrar exigiria um certificado para um nome próprio na instância, o que depende do domínio. O segredo de origem, portanto, trafega em claro nesse trecho.
+- **Segredo de origem.** A prefix list admite qualquer distribuição CloudFront, inclusive de terceiros, que poderia chamar a API com um `Host` arbitrário. A distribuição envia `X-Origin-Verify` com um segredo de 48 caracteres gerado pelo Terraform (`random_password`), e o middleware `OriginGate` da API responde `403` a qualquer requisição sem ele, antes do roteamento e da resolução de tenant. A escolha foi o middleware no próprio app em vez de um contêiner de proxy: são cerca de quarenta linhas testadas, sem imagem, configuração ou processo a mais em um host de 2 GB, e o processo que decide o tenant é o mesmo que autentica a origem. O segredo fica em três lugares: no estado do Terraform (bucket cifrado; legível por quem lê o estado, o que inclui os papéis de plan e apply), na configuração da distribuição (legível com `cloudfront:GetDistributionConfig`) e no parâmetro SecureString `backend/ORIGIN_VERIFY_SECRETS`, de onde vai para o `runtime.env` da instância. Nunca entra no repositório. Não é uma credencial de dados: só prova que a requisição veio desta distribuição.
+- **Rotação do segredo de origem.** O app aceita uma lista. Para rotacionar sem `403`: (1) `origin_secret_versions = ["1", "2"]`, apply e novo deploy do backend, que passa a aceitar os dois; (2) `origin_secret_active_version = "2"`, apply, e espere a distribuição propagar; (3) `origin_secret_versions = ["2"]`, apply e novo deploy do backend.
+- **Esquema visto pela API.** A API recebe HTTP, mas todo visitante chega por HTTPS (`redirect-to-https`). A origem da API recebe o cabeçalho fixo `X-Forwarded-Proto: https`, e o CloudFront sobrescreve qualquer valor enviado pelo visitante. O `OriginGate` aplica esse cabeçalho ao esquema da requisição somente depois de validar o segredo de origem, então `request.url.scheme` em `app/api/hub.py` e `app/api/tenant_context.py` devolve `https` e os links de clientes saem corretos. O Uvicorn continua com o padrão de confiar em cabeçalhos de proxy apenas de `127.0.0.1`: `X-Forwarded-For` e `X-Forwarded-Host` nunca são usados, e sem `ORIGIN_VERIFY_SECRETS` (desenvolvimento local) nada muda.
+- **Deploy por documento fixo.** O papel de deploy não tem `AWS-RunShellScript`. Ele só pode executar o documento `<prefixo>-deploy-backend`, cujo único parâmetro é a tag da imagem, validada como SHA completo. O Compose e o script de rollout viajam dentro do documento, então mudá-los exige `terraform apply`. Quem assume o papel de deploy ainda escolhe qual imagem roda, e uma imagem maliciosa leria os segredos de runtime; o que deixa de existir é o shell de root direto e o acesso ao papel IAM da instância (IMDSv2 com um salto não alcança contêineres).
 - **Prefix list e cota.** A prefix list do CloudFront conta como dezenas de regras na cota de regras por security group. Há só uma regra de entrada, então cabe na cota padrão.
 - **VPC padrão.** Sem `subnet_id`, a instância usa a VPC padrão e a primeira subnet pública padrão em uma zona que oferece o tipo escolhido. Sem NAT gateway. Com `subnet_id`, as consultas à VPC padrão são dispensadas e o security group nasce na VPC dessa subnet, que precisa ser pública e ter nomes DNS habilitados. Depois do primeiro apply, fixe `subnet_id` com a subnet em uso: mudar `instance_type` pode alterar a subnet escolhida e substituir a instância.
 - **Sem SSH.** Não há par de chaves nem porta 22. O acesso é pelo SSM Session Manager. IMDSv2 é obrigatório com limite de um salto, portanto contêineres não alcançam as credenciais da instância.

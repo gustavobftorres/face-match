@@ -154,15 +154,35 @@ variable "allow_ci_master_secret_read" {
 
 variable "secret_parameter_names" {
   type    = set(string)
-  default = ["DATABASE_URL", "GOOGLE_CLIENT_SECRET"]
+  default = ["DATABASE_URL"]
 
   validation {
     condition     = !contains(var.secret_parameter_names, "DATABASE_ADMIN_URL")
     error_message = "The migration owner URL must never be stored for the instance (AGENTS.md ADR-002)."
+  }
+
+  validation {
+    condition     = !contains(var.secret_parameter_names, "GOOGLE_CLIENT_SECRET")
+    error_message = "GOOGLE_CLIENT_SECRET is created automatically when google_client_id is set."
   }
 }
 
 variable "extra_backend_parameters" {
   type    = map(string)
   default = {}
+}
+
+variable "origin_secret_versions" {
+  type    = set(string)
+  default = ["1"]
+}
+
+variable "origin_secret_active_version" {
+  type    = string
+  default = "1"
+
+  validation {
+    condition     = contains(var.origin_secret_versions, var.origin_secret_active_version)
+    error_message = "origin_secret_active_version must be one of origin_secret_versions."
+  }
 }

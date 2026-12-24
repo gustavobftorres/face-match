@@ -57,3 +57,24 @@ output "app_directory" {
 output "host_data_directory" {
   value = local.host_data_directory
 }
+
+output "deploy_document_name" {
+  value = aws_ssm_document.deploy.name
+}
+
+output "deploy_document_arn" {
+  value = local.deploy_document_arn
+}
+
+output "deploy_parameter_path" {
+  value = var.deploy_parameter_path
+}
+
+output "origin_verify_secret" {
+  value     = local.origin_verify_active
+  sensitive = true
+}
+
+output "secret_parameter_names" {
+  value = sort(keys(aws_ssm_parameter.secret))
+}

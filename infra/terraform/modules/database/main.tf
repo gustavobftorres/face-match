@@ -106,9 +106,10 @@ resource "aws_db_instance" "this" {
 
 resource "aws_ssm_parameter" "connection" {
   for_each = {
-    HOST = aws_db_instance.this.address
-    PORT = tostring(local.port)
-    NAME = var.database_name
+    HOST       = aws_db_instance.this.address
+    IDENTIFIER = aws_db_instance.this.identifier
+    PORT       = tostring(local.port)
+    NAME       = var.database_name
   }
 
   name  = "${var.parameter_path}/${each.key}"

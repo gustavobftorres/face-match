@@ -40,5 +40,7 @@ Every handler borrows connections from the per-process pool (`app/db/pool.py`): 
   - `GET /api/v1/tenant/logo/{token}.png`: Public immutable logo endpoint scoped by `Host`.
 - `auth.py`:
   - `GET /api/v1/auth/google/url` & `POST /api/v1/auth/google/callback`: Optional Google Drive OAuth helper for indexing private Drive folders from the client control panel.
+- `origin_gate.py`:
+  - `OriginGate`: outermost ASGI middleware. When `ORIGIN_VERIFY_SECRETS` is set it answers `403` to any request whose single `X-Origin-Verify` header does not match one of the configured secrets (constant-time comparison), before routing and tenant resolution. For accepted requests it removes the header and applies `X-Forwarded-Proto` (`http`/`https` only) to the request scheme, so generated Hub and client URLs are `https` behind CloudFront. With no secrets configured it passes everything through unchanged. It never reads `X-Forwarded-Host` or `X-Forwarded-For` (ADR-001, ADR-015).
 - `upload_limit.py`:
   - `LogoUploadLimit`: ASGI middleware capping `PUT /api/v1/admin/branding/logo` bodies at 1 MiB (+ multipart overhead) before Starlette buffers them.

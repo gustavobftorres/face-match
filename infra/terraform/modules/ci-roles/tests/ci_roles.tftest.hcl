@@ -45,6 +45,8 @@ variables {
   instance_arn                  = "arn:aws:ec2:us-east-1:123456789012:instance/i-0123456789abcdef0"
   frontend_parameter_arn_prefix = "arn:aws:ssm:us-east-1:123456789012:parameter/facematch/production/frontend"
   database_parameter_arn_prefix = "arn:aws:ssm:us-east-1:123456789012:parameter/facematch/production/database"
+  deploy_parameter_arn_prefix   = "arn:aws:ssm:us-east-1:123456789012:parameter/facematch/production/deploy"
+  deploy_document_arn           = "arn:aws:ssm:us-east-1:123456789012:document/facematch-production-deploy-backend"
   parameter_root_arn_prefix     = "arn:aws:ssm:us-east-1:123456789012:parameter/facematch/production"
   master_user_secret_arn        = "arn:aws:secretsmanager:us-east-1:123456789012:secret:rds!db-00000000-0000-0000-0000-000000000000-AbCdEf"
   state_bucket_name             = "facematch-tfstate-123456789012"
@@ -86,6 +88,30 @@ run "trust_subjects" {
       !strcontains(role.assume_role_policy, "pull_request") && !strcontains(role.assume_role_policy, "*") && jsondecode(role.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:aud"] == "sts.amazonaws.com"
     ])
     error_message = "No role may trust pull request or wildcard subjects, and every role requires the STS audience."
+  }
+}
+
+run "deploy_role_runs_only_the_deploy_document" {
+  command = plan
+
+  assert {
+    condition = one([
+      for statement in jsondecode(aws_iam_role_policy.deploy.policy).Statement : statement if contains(flatten([statement.Action]), "ssm:SendCommand")
+      ]).Resource == [
+      "arn:aws:ssm:us-east-1:123456789012:document/facematch-production-deploy-backend",
+      "arn:aws:ec2:us-east-1:123456789012:instance/i-0123456789abcdef0",
+    ]
+    error_message = "SendCommand is limited to the fixed deploy document on the backend instance."
+  }
+
+  assert {
+    condition     = !strcontains(aws_iam_role_policy.deploy.policy, "AWS-RunShellScript") && !strcontains(aws_iam_role_policy.deploy.policy, "document/*") && !strcontains(aws_iam_role_policy.deploy.policy, "ssm:CreateDocument") && !strcontains(aws_iam_role_policy.deploy.policy, "ssm:UpdateDocument")
+    error_message = "The deploy role can neither run arbitrary shell nor change the deploy document."
+  }
+
+  assert {
+    condition     = !strcontains(aws_iam_role_policy.deploy.policy, "parameter/facematch/production/backend") && !strcontains(aws_iam_role_policy.deploy.policy, "parameter/facematch/production\"")
+    error_message = "The deploy role reads only the frontend build and deploy parameters, never the backend secrets."
   }
 }
 

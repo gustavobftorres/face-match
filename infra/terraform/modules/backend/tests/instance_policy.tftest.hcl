@@ -25,7 +25,8 @@ override_data {
 override_data {
   target = data.aws_partition.current
   values = {
-    partition = "aws"
+    partition  = "aws"
+    dns_suffix = "amazonaws.com"
   }
 }
 
@@ -73,11 +74,12 @@ override_data {
 }
 
 variables {
-  name_prefix         = "facematch-production"
-  parameter_path      = "/facematch/production/backend"
-  hub_hosts           = ["d111111abcdef8.cloudfront.net"]
-  app_base_domain     = "d111111abcdef8.cloudfront.net"
-  google_redirect_uri = "https://d111111abcdef8.cloudfront.net/auth/callback"
+  name_prefix           = "facematch-production"
+  parameter_path        = "/facematch/production/backend"
+  deploy_parameter_path = "/facematch/production/deploy"
+  hub_hosts             = ["d111111abcdef8.cloudfront.net"]
+  app_base_domain       = "d111111abcdef8.cloudfront.net"
+  google_redirect_uri   = "https://d111111abcdef8.cloudfront.net/auth/callback"
 }
 
 run "instance_identity" {
@@ -113,6 +115,40 @@ run "instance_identity" {
   assert {
     condition     = aws_instance.backend.instance_type == "t3.small"
     error_message = "The default instance type is t3.small."
+  }
+}
+
+run "deploy_document" {
+  command = plan
+
+  assert {
+    condition     = aws_ssm_document.deploy.name == "facematch-production-deploy-backend" && aws_ssm_document.deploy.document_type == "Command"
+    error_message = "The deploy document is a named Command document."
+  }
+
+  assert {
+    condition     = keys(jsondecode(aws_ssm_document.deploy.content).parameters) == ["ImageTag"] && jsondecode(aws_ssm_document.deploy.content).parameters.ImageTag.allowedPattern == "^[0-9a-f]{40}$"
+    error_message = "The only input is an image tag restricted to a full git SHA."
+  }
+
+  assert {
+    condition     = length(regexall("\\{\\{", join("\n", jsondecode(aws_ssm_document.deploy.content).mainSteps[0].inputs.runCommand))) == 1 && endswith(jsondecode(aws_ssm_document.deploy.content).mainSteps[0].inputs.runCommand[length(jsondecode(aws_ssm_document.deploy.content).mainSteps[0].inputs.runCommand) - 1], "'/opt/facematch/remote-deploy.sh' '{{ ImageTag }}'")
+    error_message = "The tag is interpolated exactly once, as the single quoted argument of the fixed script."
+  }
+
+  assert {
+    condition     = strcontains(aws_ssm_document.deploy.content, base64encode(file("${path.module}/instance/compose.yaml"))) && strcontains(aws_ssm_document.deploy.content, base64encode(file("${path.module}/instance/remote-deploy.sh")))
+    error_message = "The document ships the Compose file and the deploy script kept in the module."
+  }
+
+  assert {
+    condition     = strcontains(local.stack_env, "FACEMATCH_IMAGE_REPOSITORY=123456789012.dkr.ecr.us-east-1.amazonaws.com/facematch-production-backend\n") && strcontains(local.stack_env, "FACEMATCH_PARAMETER_PATH=/facematch/production/backend\n") && strcontains(local.stack_env, "FACEMATCH_API_PORT=8000\n") && !strcontains(local.stack_env, "DATABASE") && !strcontains(local.stack_env, "SECRET")
+    error_message = "The stack configuration carries only non-secret coordinates."
+  }
+
+  assert {
+    condition     = output.deploy_document_arn == "arn:aws:ssm:us-east-1:123456789012:document/facematch-production-deploy-backend"
+    error_message = "The document ARN handed to the deploy role must be known at plan time."
   }
 }
 

@@ -1,0 +1,91 @@
+name: facematch
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 20m
+    max-file: "5"
+
+x-backend: &backend
+  image: ${FACEMATCH_IMAGE_REPOSITORY:?}:${FACEMATCH_IMAGE_TAG:?}
+  restart: unless-stopped
+  init: true
+  env_file:
+    - path: ${FACEMATCH_APP_DIR:?}/runtime.env
+      required: true
+  volumes:
+    - ${FACEMATCH_DATA_DIR:?}:${FACEMATCH_CONTAINER_DATA_DIR:?}
+  depends_on:
+    redis:
+      condition: service_healthy
+  logging: *logging
+
+services:
+  redis:
+    image: public.ecr.aws/docker/library/redis:7-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 96mb
+      - --maxmemory-policy
+      - noeviction
+    mem_limit: 128m
+    memswap_limit: 128m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    logging: *logging
+
+  api:
+    <<: *backend
+    command: ["./start.sh"]
+    environment:
+      PORT: "8000"
+      REDIS_URL: redis://redis:6379/0
+      UVICORN_TIMEOUT_KEEP_ALIVE: "30"
+    ports:
+      - "${FACEMATCH_API_PORT:?}:8000"
+    mem_limit: ${FACEMATCH_API_MEMORY:-768m}
+    memswap_limit: ${FACEMATCH_API_MEMORY_SWAP:-1536m}
+    stop_grace_period: 30s
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import json, os, urllib.request as u; s = json.loads(os.environ.get('ORIGIN_VERIFY_SECRETS') or '[]'); u.urlopen(u.Request('http://127.0.0.1:8000/api/v1/openapi.json', headers={'X-Origin-Verify': s[0]} if s else {}), timeout=5)"
+      interval: 15s
+      timeout: 10s
+      retries: 4
+      start_period: 90s
+      start_interval: 5s
+
+  worker:
+    <<: *backend
+    command:
+      - ./start_worker.sh
+      - --concurrency
+      - "1"
+      - --beat
+      - --schedule
+      - ${FACEMATCH_CONTAINER_DATA_DIR:?}/celery/celerybeat-schedule
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    mem_limit: ${FACEMATCH_WORKER_MEMORY:-1024m}
+    memswap_limit: ${FACEMATCH_WORKER_MEMORY_SWAP:-3072m}
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.core.celery_app inspect --timeout 10 --destination \"celery@$$HOSTNAME\" ping"]
+      interval: 120s
+      timeout: 45s
+      retries: 3
+      start_period: 120s
+      start_interval: 20s

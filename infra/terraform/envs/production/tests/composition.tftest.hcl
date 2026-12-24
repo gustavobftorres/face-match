@@ -134,6 +134,11 @@ run "without_domain" {
   command = plan
 
   assert {
+    condition     = output.backend_secret_parameter_names == tolist(["DATABASE_URL"])
+    error_message = "Without Google sign-in only the runtime database URL is a placeholder secret."
+  }
+
+  assert {
     condition     = output.hub_hosts == tolist(["d111111abcdef8.cloudfront.net"])
     error_message = "The Hub must answer on the distribution domain while no domain is configured."
   }
@@ -154,7 +159,7 @@ run "without_domain" {
   }
 
   assert {
-    condition     = output.backend_parameter_path == "/facematch/production/backend" && output.frontend_parameter_path == "/facematch/production/frontend" && output.database_parameter_path == "/facematch/production/database"
+    condition     = output.backend_parameter_path == "/facematch/production/backend" && output.frontend_parameter_path == "/facematch/production/frontend" && output.database_parameter_path == "/facematch/production/database" && output.deploy_parameter_path == "/facematch/production/deploy"
     error_message = "Parameter paths must derive from project and environment."
   }
 
@@ -167,6 +172,26 @@ run "without_domain" {
     condition     = output.database_master_user_secret_arn == "arn:aws:secretsmanager:us-east-1:123456789012:secret:rds!db-00000000-0000-0000-0000-000000000000-AbCdEf"
     error_message = "The master secret ARN must be exposed for the operator."
   }
+}
+
+run "deploy_document_is_wired" {
+  command = plan
+
+  assert {
+    condition     = output.deploy_document_name == "facematch-production-deploy-backend"
+    error_message = "The deploy document name must be exposed for the deploy scripts."
+  }
+}
+
+run "rejects_unknown_active_origin_secret" {
+  command = plan
+
+  variables {
+    origin_secret_versions       = ["1", "2"]
+    origin_secret_active_version = "3"
+  }
+
+  expect_failures = [var.origin_secret_active_version]
 }
 
 run "with_domain" {
@@ -204,6 +229,29 @@ run "with_existing_zone" {
     condition     = length(output.route53_name_servers) == 0
     error_message = "Name servers are only reported for a zone created here."
   }
+}
+
+run "google_secret_follows_google_client_id" {
+  command = plan
+
+  variables {
+    google_client_id = "1234567890-example.apps.googleusercontent.com"
+  }
+
+  assert {
+    condition     = output.backend_secret_parameter_names == tolist(["DATABASE_URL", "GOOGLE_CLIENT_SECRET"])
+    error_message = "The Google client secret placeholder exists when Google sign-in is configured."
+  }
+}
+
+run "rejects_explicit_google_secret" {
+  command = plan
+
+  variables {
+    secret_parameter_names = ["DATABASE_URL", "GOOGLE_CLIENT_SECRET"]
+  }
+
+  expect_failures = [var.secret_parameter_names]
 }
 
 run "rejects_owner_url_on_instance" {

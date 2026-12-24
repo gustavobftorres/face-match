@@ -100,11 +100,11 @@ data "aws_iam_policy_document" "deploy" {
   }
 
   statement {
-    sid     = "RunShellScriptOnBackendInstance"
+    sid     = "RunDeployDocumentOnBackendInstance"
     actions = ["ssm:SendCommand"]
     resources = [
       var.instance_arn,
-      "arn:${local.partition}:ssm:${local.region}::document/AWS-RunShellScript",
+      var.deploy_document_arn,
     ]
   }
 
@@ -119,7 +119,7 @@ data "aws_iam_policy_document" "deploy" {
   }
 
   statement {
-    sid = "ReadFrontendBuildParameters"
+    sid = "ReadFrontendBuildAndDeployParameters"
     actions = [
       "ssm:GetParameter",
       "ssm:GetParameters",
@@ -128,6 +128,8 @@ data "aws_iam_policy_document" "deploy" {
     resources = [
       var.frontend_parameter_arn_prefix,
       "${var.frontend_parameter_arn_prefix}/*",
+      var.deploy_parameter_arn_prefix,
+      "${var.deploy_parameter_arn_prefix}/*",
     ]
   }
 }
@@ -204,7 +206,11 @@ data "aws_iam_policy_document" "terraform_plan" {
       "s3:GetReplicationConfiguration",
       "s3:ListAllMyBuckets",
       "s3:ListBucket",
+      "ssm:DescribeDocument",
+      "ssm:DescribeDocumentPermission",
       "ssm:DescribeParameters",
+      "ssm:GetDocument",
+      "ssm:ListDocumentVersions",
       "ssm:ListTagsForResource",
       "sts:GetCallerIdentity",
     ]
@@ -282,11 +288,12 @@ data "aws_iam_policy_document" "terraform_apply" {
   }
 
   statement {
-    sid     = "ManageProjectParameters"
+    sid     = "ManageProjectParametersAndDocuments"
     actions = ["ssm:*"]
     resources = [
       var.parameter_root_arn_prefix,
       "${var.parameter_root_arn_prefix}/*",
+      "arn:${local.partition}:ssm:${local.region}:${local.account_id}:document/${var.name_prefix}-*",
     ]
   }
 
@@ -408,6 +415,7 @@ data "aws_iam_policy_document" "migrate" {
     resources = [
       var.database_parameter_arn_prefix,
       "${var.database_parameter_arn_prefix}/*",
+      "${var.deploy_parameter_arn_prefix}/INSTANCE_ID",
     ]
   }
 

@@ -10,7 +10,7 @@ Papéis IAM assumidos pelo GitHub Actions com OIDC, sem chaves de longa duraçã
 
 | Papel | Quem assume (`sub`) | Permissões |
 |---|---|---|
-| `<prefixo>-github-deploy` | `ref:refs/heads/main` ou `environment:production` | Sincronizar o bucket do frontend; criar e consultar invalidações nesta distribuição; push neste repositório ECR; `ssm:SendCommand` com `AWS-RunShellScript` nesta instância e leitura do resultado; leitura dos parâmetros de build do frontend. |
+| `<prefixo>-github-deploy` | `ref:refs/heads/main` ou `environment:production` | Sincronizar o bucket do frontend; criar e consultar invalidações nesta distribuição; push neste repositório ECR; `ssm:SendCommand` somente com o documento `<prefixo>-deploy-backend` nesta instância e leitura do resultado; leitura dos parâmetros `frontend/*` e `deploy/*`. |
 | `<prefixo>-github-terraform-plan` | `ref:refs/heads/main` ou `environment:production` | Leitura do estado, escrita só do arquivo de lock, e ações de leitura dos serviços usados. |
 | `<prefixo>-github-terraform-apply` | somente `environment:production` | Escrita do estado e gestão dos recursos do projeto, inclusive o RDS e o ciclo de vida do segredo mestre (sem ler o valor). |
 | `<prefixo>-github-migrate` | somente `environment:production` | `ssm:StartSession` nesta instância com o documento `AWS-StartPortForwardingSessionToRemoteHost`; retomar e encerrar apenas as próprias sessões; leitura dos parâmetros de conexão do banco. Com `allow_ci_master_secret_read = true`, também `GetSecretValue` no segredo mestre deste banco. |
@@ -32,7 +32,7 @@ A URL do dono é montada no runner a partir do segredo e do túnel, e nunca é e
 
 - **Migrate: o destino do túnel não é restringível por IAM.** O documento de encaminhamento aceita qualquer `host` e porta alcançáveis a partir da instância, não só o RDS. Quem assume o papel tem, na prática, o alcance de rede da instância, o que provavelmente inclui o endpoint de metadados dela e, por ele, as credenciais do papel da instância (não verificado em uma instância real). Por isso o papel fica atrás do ambiente protegido.
 
-- **Deploy: `AWS-RunShellScript` é root na instância.** Quem assume o papel executa qualquer comando nela e, portanto, alcança os segredos do backend. Restringe-se ao recurso (uma instância, um documento). `GetCommandInvocation`, `ListCommandInvocations` e `ListCommands` não aceitam restrição por recurso. Um documento SSM próprio com script fixo reduziria isso e fica para a tarefa de deploy.
+- **Deploy: escolhe a imagem que roda, e nada além disso na instância.** O papel não tem `AWS-RunShellScript` nem permissão para criar ou alterar documentos. O único comando possível é o documento de deploy, com uma tag validada como SHA completo. Como o mesmo papel publica imagens no ECR, quem o assume ainda pode colocar em execução uma imagem própria, que leria os segredos de runtime; isso é inerente a um papel de deploy. O que foi removido é o shell de root arbitrário. `GetCommandInvocation`, `ListCommandInvocations` e `ListCommands` não aceitam restrição por recurso.
 - **Plan lê os parâmetros do projeto, inclusive os SecureString.** O provider consulta cada parâmetro com decifragem ao atualizar o estado. Por isso o papel não é assumível em `pull_request`: só workflows em `main` ou no ambiente protegido `production` chegam a esses valores.
 - **Plan usa `Describe*`/`Get*`/`List*` em `*`** para EC2, CloudFront, ECR, IAM, Route 53, ACM e configuração de buckets, porque essas leituras não aceitam, na prática, restrição por recurso. Não inclui leitura de objetos S3 fora do estado.
 - **Apply tem `ec2:*`, `rds:*`, `cloudfront:*`, `route53:*` e `acm:*` em `*`.** Com `rds:*` ele poderia redefinir a senha mestre modificando a instância do banco; isso reforça que o papel equivale a administrador. Os ARNs desses recursos não são previsíveis antes da criação. S3, ECR, SSM e IAM são limitados aos recursos e ao prefixo de nome do projeto.
@@ -42,7 +42,7 @@ O primeiro `terraform apply` é feito pelo operador com credenciais próprias, p
 
 ## Entradas
 
-`name_prefix`, `github_repository` (`dono/nome`), `github_environment` (`production`), `deploy_branch` (`main`), `frontend_bucket_arn`, `distribution_arn`, `ecr_repository_arn`, `instance_arn`, `frontend_parameter_arn_prefix`, `database_parameter_arn_prefix`, `parameter_root_arn_prefix`, `master_user_secret_arn`, `allow_ci_master_secret_read` (`false`), `state_bucket_name`, `state_key`.
+`name_prefix`, `github_repository` (`dono/nome`), `github_environment` (`production`), `deploy_branch` (`main`), `frontend_bucket_arn`, `distribution_arn`, `ecr_repository_arn`, `instance_arn`, `frontend_parameter_arn_prefix`, `deploy_parameter_arn_prefix`, `deploy_document_arn`, `database_parameter_arn_prefix`, `parameter_root_arn_prefix`, `master_user_secret_arn`, `allow_ci_master_secret_read` (`false`), `state_bucket_name`, `state_key`.
 
 ## Saídas
 

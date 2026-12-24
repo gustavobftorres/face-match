@@ -106,6 +106,8 @@ mock_provider "aws" {
 variables {
   name_prefix            = "facematch-production"
   parameter_path         = "/facematch/production/frontend"
+  deploy_parameter_path  = "/facematch/production/deploy"
+  origin_verify_secret   = "0123456789abcdef0123456789abcdef0123456789abcdef"
   api_origin_domain_name = "ec2-203-0-113-10.compute-1.amazonaws.com"
 }
 
@@ -142,21 +144,38 @@ run "api_origin_headers" {
   command = plan
 
   assert {
-    condition = one([
-      for origin in aws_cloudfront_distribution.this.origin : origin if origin.origin_id == "backend-api"
-      ]).custom_header == toset([{
-        name  = "X-Forwarded-Proto"
-        value = "https"
-    }])
-    error_message = "The API origin must receive X-Forwarded-Proto: https set by CloudFront."
+    condition = nonsensitive({
+      for header in one([
+        for origin in aws_cloudfront_distribution.this.origin : origin if origin.origin_id == "backend-api"
+      ]).custom_header : header.name => header.value
+      }) == {
+      "X-Forwarded-Proto" = "https"
+      "X-Origin-Verify"   = "0123456789abcdef0123456789abcdef0123456789abcdef"
+    }
+    error_message = "The API origin must receive the fixed protocol header and the shared origin secret."
   }
 
   assert {
-    condition = length(one([
+    condition = nonsensitive(length(one([
       for origin in aws_cloudfront_distribution.this.origin : origin if origin.origin_id == "frontend-s3"
-    ]).custom_header) == 0
+    ]).custom_header)) == 0
     error_message = "The S3 origin takes no custom headers."
   }
+
+  assert {
+    condition     = toset(keys(aws_ssm_parameter.deploy)) == toset(["FRONTEND_BUCKET", "DISTRIBUTION_ID", "SITE_URL"]) && aws_ssm_parameter.deploy["SITE_URL"].value == "https://d111111abcdef8.cloudfront.net"
+    error_message = "The frontend deploy coordinates are published under the deploy path."
+  }
+}
+
+run "rejects_short_origin_secret" {
+  command = plan
+
+  variables {
+    origin_verify_secret = "short"
+  }
+
+  expect_failures = [var.origin_verify_secret]
 }
 
 run "with_domain" {

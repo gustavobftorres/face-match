@@ -45,6 +45,14 @@ variable "parameter_root_arn_prefix" {
   type = string
 }
 
+variable "deploy_parameter_arn_prefix" {
+  type = string
+}
+
+variable "deploy_document_arn" {
+  type = string
+}
+
 variable "database_parameter_arn_prefix" {
   type = string
 }

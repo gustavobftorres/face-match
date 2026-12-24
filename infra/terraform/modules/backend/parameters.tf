@@ -31,3 +31,36 @@ resource "aws_ssm_parameter" "secret" {
   value_wo         = var.secret_placeholder_value
   value_wo_version = 1
 }
+
+resource "random_password" "origin_verify" {
+  for_each = var.origin_secret_versions
+
+  length  = 48
+  special = false
+}
+
+locals {
+  origin_verify_active = random_password.origin_verify[var.origin_secret_active_version].result
+  origin_verify_accepted = concat(
+    [local.origin_verify_active],
+    [for version in sort(var.origin_secret_versions) : random_password.origin_verify[version].result if version != var.origin_secret_active_version],
+  )
+}
+
+resource "aws_ssm_parameter" "origin_verify" {
+  name  = "${var.parameter_path}/ORIGIN_VERIFY_SECRETS"
+  type  = "SecureString"
+  value = jsonencode(local.origin_verify_accepted)
+}
+
+resource "aws_ssm_parameter" "deploy" {
+  for_each = {
+    INSTANCE_ID        = aws_instance.backend.id
+    ECR_REPOSITORY_URL = aws_ecr_repository.backend.repository_url
+    DOCUMENT_NAME      = aws_ssm_document.deploy.name
+  }
+
+  name  = "${var.deploy_parameter_path}/${each.key}"
+  type  = "String"
+  value = each.value
+}

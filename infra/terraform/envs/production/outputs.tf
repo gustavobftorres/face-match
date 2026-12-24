@@ -93,3 +93,15 @@ output "terraform_plan_role_arn" {
 output "terraform_apply_role_arn" {
   value = module.ci_roles.terraform_apply_role_arn
 }
+
+output "deploy_parameter_path" {
+  value = local.deploy_parameter_path
+}
+
+output "deploy_document_name" {
+  value = module.backend.deploy_document_name
+}
+
+output "backend_secret_parameter_names" {
+  value = module.backend.secret_parameter_names
+}

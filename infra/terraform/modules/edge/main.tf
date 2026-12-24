@@ -98,6 +98,11 @@ resource "aws_cloudfront_distribution" "this" {
       value = "https"
     }
 
+    custom_header {
+      name  = "X-Origin-Verify"
+      value = var.origin_verify_secret
+    }
+
     custom_origin_config {
       http_port                = var.api_origin_port
       https_port               = 443
@@ -213,6 +218,18 @@ resource "aws_ssm_parameter" "frontend_build" {
   for_each = local.frontend_build_parameters
 
   name  = "${var.parameter_path}/${each.key}"
+  type  = "String"
+  value = each.value
+}
+
+resource "aws_ssm_parameter" "deploy" {
+  for_each = {
+    FRONTEND_BUCKET = aws_s3_bucket.frontend.id
+    DISTRIBUTION_ID = aws_cloudfront_distribution.this.id
+    SITE_URL        = "https://${local.app_base_domain}"
+  }
+
+  name  = "${var.deploy_parameter_path}/${each.key}"
   type  = "String"
   value = each.value
 }

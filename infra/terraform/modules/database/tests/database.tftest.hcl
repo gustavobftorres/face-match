@@ -91,7 +91,7 @@ run "defaults" {
   }
 
   assert {
-    condition     = toset(keys(aws_ssm_parameter.connection)) == toset(["HOST", "PORT", "NAME"]) && alltrue([for parameter in aws_ssm_parameter.connection : parameter.type == "String"])
+    condition     = toset(keys(aws_ssm_parameter.connection)) == toset(["HOST", "IDENTIFIER", "PORT", "NAME"]) && alltrue([for parameter in aws_ssm_parameter.connection : parameter.type == "String"])
     error_message = "Only non-secret connection facts are published as parameters."
   }
 

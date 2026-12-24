@@ -54,3 +54,22 @@ variable "google_client_id" {
   type    = string
   default = null
 }
+
+variable "deploy_parameter_path" {
+  type = string
+
+  validation {
+    condition     = can(regex("^/[A-Za-z0-9_./-]+[^/]$", var.deploy_parameter_path))
+    error_message = "deploy_parameter_path must start with a slash and must not end with one."
+  }
+}
+
+variable "origin_verify_secret" {
+  type      = string
+  sensitive = true
+
+  validation {
+    condition     = length(var.origin_verify_secret) >= 32
+    error_message = "origin_verify_secret must be at least 32 characters."
+  }
+}

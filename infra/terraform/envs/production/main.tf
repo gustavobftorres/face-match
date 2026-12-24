@@ -4,6 +4,7 @@ locals {
   backend_parameter_path  = "${local.parameter_root}/backend"
   frontend_parameter_path = "${local.parameter_root}/frontend"
   database_parameter_path = "${local.parameter_root}/database"
+  deploy_parameter_path   = "${local.parameter_root}/deploy"
   state_key               = "envs/production/terraform.tfstate"
 }
 
@@ -20,6 +21,7 @@ module "backend" {
 
   name_prefix            = local.name_prefix
   parameter_path         = local.backend_parameter_path
+  deploy_parameter_path  = local.deploy_parameter_path
   instance_type          = var.instance_type
   cpu_credits            = var.cpu_credits
   root_volume_size_gb    = var.root_volume_size_gb
@@ -31,8 +33,11 @@ module "backend" {
   allowed_origins        = var.allowed_origins
   google_client_id       = var.google_client_id
   google_redirect_uri    = coalesce(var.google_redirect_uri, "${module.edge.site_url}/auth/callback")
-  secret_parameter_names = var.secret_parameter_names
+  secret_parameter_names = setunion(var.secret_parameter_names, var.google_client_id == null ? [] : ["GOOGLE_CLIENT_SECRET"])
   extra_parameters       = var.extra_backend_parameters
+
+  origin_secret_versions       = var.origin_secret_versions
+  origin_secret_active_version = var.origin_secret_active_version
 }
 
 module "database" {
@@ -63,6 +68,8 @@ module "edge" {
 
   name_prefix            = local.name_prefix
   parameter_path         = local.frontend_parameter_path
+  deploy_parameter_path  = local.deploy_parameter_path
+  origin_verify_secret   = module.backend.origin_verify_secret
   domain_name            = var.domain_name
   create_hosted_zone     = var.create_hosted_zone
   api_origin_domain_name = module.backend.origin_domain_name
@@ -84,6 +91,8 @@ module "ci_roles" {
   instance_arn                  = module.backend.instance_arn
   frontend_parameter_arn_prefix = "${local.parameter_root_arn_prefix}/frontend"
   database_parameter_arn_prefix = "${local.parameter_root_arn_prefix}/database"
+  deploy_parameter_arn_prefix   = "${local.parameter_root_arn_prefix}/deploy"
+  deploy_document_arn           = module.backend.deploy_document_arn
   master_user_secret_arn        = module.database.master_user_secret_arn
   allow_ci_master_secret_read   = var.allow_ci_master_secret_read
   parameter_root_arn_prefix     = local.parameter_root_arn_prefix

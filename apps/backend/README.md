@@ -42,7 +42,7 @@ High-performance, concurrent backend service for scanning Google Drive folders a
    uvicorn app.main:app --reload
    ```
 
-The API entrypoint is `./start.sh`. Start a worker separately to process imports.
+The API entrypoint is `./start.sh`. `UVICORN_TIMEOUT_KEEP_ALIVE` sets Uvicorn's keep-alive timeout in seconds (default 5, Uvicorn's own default); the AWS stack sets 30 so it outlasts CloudFront's origin keep-alive. Start a worker separately to process imports.
 
 ## Local Development (Docker)
 

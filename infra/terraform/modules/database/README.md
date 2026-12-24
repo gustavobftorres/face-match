@@ -19,7 +19,7 @@ Banco PostgreSQL 16 no RDS para o Face Match, privado e acessível apenas pela i
 | Backups | Automáticos por 7 dias, tags copiadas para snapshots, snapshot final `<prefixo>-postgres-final` na exclusão, backups automáticos mantidos após a exclusão, `deletion_protection = true`. |
 | Senha mestre | `manage_master_user_password = true`: gerada e rotacionada pelo RDS no Secrets Manager. |
 | Extras pagos | Performance Insights, monitoramento avançado e exportação de logs desligados. |
-| Parâmetros SSM | `<parameter_path>/HOST`, `/PORT`, `/NAME`, tipo String. Nenhuma credencial. |
+| Parâmetros SSM | `<parameter_path>/HOST`, `/PORT`, `/NAME`, `/IDENTIFIER`, tipo String. Nenhuma credencial. |
 
 Mudanças que exigem reinício são aplicadas na janela de manutenção (`apply_immediately = false`).
 
@@ -136,6 +136,8 @@ postgresql://app_runtime:<senha codificada para URL>@<address>:5432/<database_na
 
 O banco não tem endereço público. O dono conecta por um encaminhamento de porta do Session Manager através da instância do backend, que é a única máquina autorizada no security group do banco. A instância só repassa bytes: a senha e a URL do dono existem apenas no processo local do operador.
 
+Os scripts `infra/deploy/db-tunnel.sh` e `infra/deploy/db-owner-run.sh` fazem o mesmo que os comandos abaixo sem depender do diretório do Terraform (`infra/deploy/README.md`); os comandos ficam aqui como referência do que eles executam.
+
 Pré-requisitos locais: AWS CLI com o plugin do Session Manager, `jq`, cliente PostgreSQL 16. Em `infra/terraform/envs/production`:
 
 ```bash
@@ -224,4 +226,4 @@ O esquema do RDS vem das migrações do repositório; do Neon vêm apenas os dad
 8. **Apontar a aplicação**: grave a `DATABASE_URL` de runtime no SSM, reinicie o backend e confirme que a verificação de inicialização passa. Vincule os novos hostnames dos clientes com `provision_tenant --existing-tenant-id` e teste `/api/v1/tenant/context`, `/api/v1/public/events`, uma busca por selfie e um download.
 9. **Encerrar**: apague `facematch-data.dump` (contém e-mails, hashes de senha e vetores faciais) e mantenha o Neon intacto para rollback até a validação terminar. Só então o ADR-012 é substituído.
 
-Nenhum passo desta seção foi executado contra um RDS ou contra o Neon; trate-a como roteiro a ensaiar em um banco de teste antes do cutover.
+Este roteiro foi escrito antes de existir um RDS. O RDS de produção já foi preparado e migrado e `DATABASE_URL` no SSM já é a URL de runtime; o texto permanece como referência para repetir a operação, e os comandos não foram reexecutados a partir deste repositório.

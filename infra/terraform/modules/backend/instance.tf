@@ -4,7 +4,7 @@ data "aws_ssm_parameter" "al2023_ami" {
 
 locals {
   host_data_directory = "${var.app_directory}/data"
-  ecr_registry        = split("/", aws_ecr_repository.backend.repository_url)[0]
+  ecr_registry        = split("/", local.ecr_repository_url)[0]
 }
 
 resource "aws_instance" "backend" {

@@ -107,7 +107,7 @@ variables {
   name_prefix            = "facematch-production"
   parameter_path         = "/facematch/production/frontend"
   deploy_parameter_path  = "/facematch/production/deploy"
-  origin_verify_secret   = "0123456789abcdef0123456789abcdef0123456789abcdef"
+  origin_verify_secret   = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   api_origin_domain_name = "ec2-203-0-113-10.compute-1.amazonaws.com"
 }
 
@@ -150,7 +150,7 @@ run "api_origin_headers" {
       ]).custom_header : header.name => header.value
       }) == {
       "X-Forwarded-Proto" = "https"
-      "X-Origin-Verify"   = "0123456789abcdef0123456789abcdef0123456789abcdef"
+      "X-Origin-Verify"   = var.origin_verify_secret
     }
     error_message = "The API origin must receive the fixed protocol header and the shared origin secret."
   }

@@ -2,6 +2,7 @@ version: 2
 updates:
   - package-ecosystem: pip
     directory: /apps/backend
+    target-branch: dev
     schedule:
       interval: weekly
       day: monday
@@ -15,6 +16,7 @@ updates:
 
   - package-ecosystem: npm
     directory: /apps/frontend
+    target-branch: dev
     schedule:
       interval: weekly
       day: monday
@@ -36,6 +38,7 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
+    target-branch: dev
     schedule:
       interval: weekly
       day: monday
@@ -45,6 +48,7 @@ updates:
 
   - package-ecosystem: docker
     directory: /apps/backend
+    target-branch: dev
     schedule:
       interval: monthly
     ignore:
@@ -56,6 +60,7 @@ updates:
       - /infra/terraform/bootstrap
       - /infra/terraform/envs/production
       - /infra/terraform/modules/*
+    target-branch: dev
     schedule:
       interval: weekly
       day: monday

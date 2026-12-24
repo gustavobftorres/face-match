@@ -4,10 +4,10 @@ Instância única que vai rodar API, worker Celery, Beat e Redis em Docker Compo
 
 ## Arquivos
 
-- `network.tf`: sem `subnet_id`, consulta a VPC padrão e escolhe a primeira subnet padrão em uma zona que oferece o tipo de instância; com `subnet_id`, dispensa essas consultas e obtém a VPC da própria subnet. Security group (com `name_prefix`, criado antes de o anterior ser destruído) na VPC resultante, com entrada apenas na porta de origem a partir da prefix list do CloudFront e saída aberta.
+- `network.tf`: sem `subnet_id`, consulta a VPC padrão e escolhe a primeira subnet padrão em uma zona que oferece o tipo de instância; com `subnet_id`, dispensa essas consultas e obtém a VPC da própria subnet. A zona da subnet escolhida é lida por `data.aws_subnet.instance`. Security group (com `name_prefix`, criado antes de o anterior ser destruído) na VPC resultante, com entrada apenas na porta de origem a partir da prefix list do CloudFront e saída aberta.
 - `instance.tf`: instância Amazon Linux 2023 x86_64, raiz gp3 cifrada, IMDSv2 obrigatório, modo de créditos de CPU, Elastic IP e associação.
 - `user_data.sh.tftpl`: instala Docker e o helper de credenciais do ECR, baixa o plugin Compose fixado por versão e confere o SHA-256 publicado, limita os logs do Docker, cria o swap e os diretórios `/opt/facematch` e `/opt/facematch/data/{thumbnails,media}` (dono `1000:1000`, o usuário da imagem).
-- `iam.tf`: papel e perfil da instância com `AmazonSSMManagedInstanceCore`, pull do repositório ECR e leitura do próprio caminho de parâmetros. A política gerenciada `AmazonSSMManagedInstanceCore` já concede `ssm:GetParameter` e `ssm:GetParameters` em qualquer parâmetro da conta na região; a política própria acrescenta apenas `GetParametersByPath` no caminho do backend e não isola a instância de outros parâmetros. Não guarde na mesma conta e região parâmetros que a instância não possa ler, em especial `DATABASE_ADMIN_URL`.
+- `iam.tf`: papel e perfil da instância com `AmazonSSMManagedInstanceCore`, pull do repositório ECR e leitura do próprio caminho de parâmetros. O papel não tem nenhuma permissão de Secrets Manager nem de RDS: a senha mestre do banco fica fora do alcance da instância. O ARN do repositório é montado a partir do nome para que a política seja conhecida já no plano. A política gerenciada `AmazonSSMManagedInstanceCore` já concede `ssm:GetParameter` e `ssm:GetParameters` em qualquer parâmetro da conta na região; a política própria acrescenta apenas `GetParametersByPath` no caminho do backend e não isola a instância de outros parâmetros. Não guarde na mesma conta e região parâmetros que a instância não possa ler, em especial `DATABASE_ADMIN_URL`.
 - `ecr.tf`: repositório com tags imutáveis, scan no push e ciclo de vida que mantém as últimas imagens.
 - `parameters.tf`: parâmetros String gerenciados e placeholders SecureString.
 - `variables.tf`, `outputs.tf`, `versions.tf`, `tests/`.
@@ -31,10 +31,10 @@ Semântica do `value_wo`, conforme o código do provider: o valor só é enviado
 |---|---|---|
 | `name_prefix` | — | Prefixo de nomes. |
 | `parameter_path` | — | Caminho SSM do backend. |
-| `instance_type` | `t3.medium` | Tipo da instância. |
+| `instance_type` | `t3.small` | Tipo da instância. `t3.medium` é o upgrade, aplicado com parada e religamento. |
 | `cpu_credits` | `standard` | `standard` limita a CPU quando os créditos acabam; `unlimited` cobra o excedente. Só para tipos burstable (T). |
 | `root_volume_size_gb` | `30` | Volume raiz gp3. |
-| `swap_size_gb` | `2` | Arquivo de swap; `0` desativa. |
+| `swap_size_gb` | `4` | Arquivo de swap, mínimo 2. Dimensionado para os 2 GB da `t3.small`; só vale na criação da instância. |
 | `subnet_id` | `null` | Subnet pública explícita, em qualquer VPC com nomes DNS habilitados; por padrão a primeira subnet padrão compatível. |
 | `api_origin_port` | `8000` | Porta exposta ao CloudFront. |
 | `app_directory` | `/opt/facematch` | Diretório do Compose na instância. |
@@ -48,7 +48,7 @@ Semântica do `value_wo`, conforme o código do provider: o valor só é enviado
 
 ## Saídas
 
-`instance_id`, `instance_arn`, `instance_role_arn`, `public_ip`, `origin_domain_name`, `api_origin_port`, `ecr_repository_url`, `ecr_repository_arn`, `parameter_path`, `parameter_arn_prefix`, `app_directory`, `host_data_directory`.
+`instance_id`, `instance_arn`, `instance_role_arn`, `security_group_id`, `vpc_id`, `availability_zone` (os três consumidos pelo módulo `database`; a zona vem de `data.aws_subnet` da subnet escolhida, conhecida no plano, e não do recurso da instância), `public_ip`, `origin_domain_name`, `api_origin_port`, `ecr_repository_url`, `ecr_repository_arn`, `parameter_path`, `parameter_arn_prefix`, `app_directory`, `host_data_directory`.
 
 ## Operação
 

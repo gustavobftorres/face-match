@@ -54,7 +54,7 @@ variable "create_hosted_zone" {
 
 variable "instance_type" {
   type    = string
-  default = "t3.medium"
+  default = "t3.small"
 }
 
 variable "cpu_credits" {
@@ -74,7 +74,7 @@ variable "root_volume_size_gb" {
 
 variable "swap_size_gb" {
   type    = number
-  default = 2
+  default = 4
 }
 
 variable "subnet_id" {
@@ -105,6 +105,51 @@ variable "google_client_id" {
 variable "google_redirect_uri" {
   type    = string
   default = null
+}
+
+variable "db_instance_class" {
+  type    = string
+  default = "db.t4g.micro"
+}
+
+variable "db_allocated_storage_gb" {
+  type    = number
+  default = 20
+}
+
+variable "db_max_allocated_storage_gb" {
+  type    = number
+  default = 50
+}
+
+variable "db_name" {
+  type    = string
+  default = "facematch"
+}
+
+variable "db_master_username" {
+  type    = string
+  default = "facematch_owner"
+}
+
+variable "db_subnet_ids" {
+  type    = list(string)
+  default = null
+}
+
+variable "db_backup_retention_days" {
+  type    = number
+  default = 7
+}
+
+variable "db_deletion_protection" {
+  type    = bool
+  default = true
+}
+
+variable "allow_ci_master_secret_read" {
+  type    = bool
+  default = false
 }
 
 variable "secret_parameter_names" {

@@ -10,6 +10,18 @@ output "instance_role_arn" {
   value = aws_iam_role.instance.arn
 }
 
+output "security_group_id" {
+  value = aws_security_group.instance.id
+}
+
+output "vpc_id" {
+  value = local.vpc_id
+}
+
+output "availability_zone" {
+  value = data.aws_subnet.instance.availability_zone
+}
+
 output "public_ip" {
   value = aws_eip.backend.public_ip
 }

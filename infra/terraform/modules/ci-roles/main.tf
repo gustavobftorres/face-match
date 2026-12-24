@@ -24,6 +24,7 @@ locals {
     deploy          = [local.branch_claim, local.environment_claim]
     terraform_plan  = [local.branch_claim, local.environment_claim]
     terraform_apply = [local.environment_claim]
+    migrate         = [local.environment_claim]
   }
 }
 
@@ -178,6 +179,8 @@ data "aws_iam_policy_document" "terraform_plan" {
       "ecr:GetLifecyclePolicy",
       "ecr:GetRepositoryPolicy",
       "ecr:ListTagsForResource",
+      "rds:Describe*",
+      "rds:ListTagsForResource",
       "iam:GetInstanceProfile",
       "iam:GetOpenIDConnectProvider",
       "iam:GetPolicy",
@@ -255,6 +258,7 @@ data "aws_iam_policy_document" "terraform_apply" {
       "acm:*",
       "cloudfront:*",
       "ec2:*",
+      "rds:*",
       "route53:*",
       "sts:GetCallerIdentity",
     ]
@@ -299,6 +303,36 @@ data "aws_iam_policy_document" "terraform_apply" {
   }
 
   statement {
+    sid = "ManageDatabaseMasterSecret"
+    actions = [
+      "secretsmanager:CreateSecret",
+      "secretsmanager:DeleteSecret",
+      "secretsmanager:DescribeSecret",
+      "secretsmanager:RotateSecret",
+      "secretsmanager:TagResource",
+    ]
+    resources = ["arn:${local.partition}:secretsmanager:${local.region}:${local.account_id}:secret:rds!db-*"]
+  }
+
+  statement {
+    sid       = "DescribeDatabaseSecretKey"
+    actions   = ["kms:DescribeKey"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "CreateDatabaseServiceLinkedRole"
+    actions   = ["iam:CreateServiceLinkedRole"]
+    resources = ["${local.iam_arn_prefix}:role/aws-service-role/rds.amazonaws.com/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:AWSServiceName"
+      values   = ["rds.amazonaws.com"]
+    }
+  }
+
+  statement {
     sid     = "ManageProjectIdentities"
     actions = ["iam:*"]
     resources = [
@@ -324,4 +358,72 @@ resource "aws_iam_role_policy" "terraform_apply" {
   name   = "${var.name_prefix}-github-terraform-apply"
   role   = aws_iam_role.terraform_apply.id
   policy = data.aws_iam_policy_document.terraform_apply.json
+}
+
+resource "aws_iam_role" "migrate" {
+  name                 = "${var.name_prefix}-github-migrate"
+  assume_role_policy   = data.aws_iam_policy_document.trust["migrate"].json
+  max_session_duration = 3600
+}
+
+data "aws_iam_policy_document" "migrate" {
+  statement {
+    sid     = "ForwardPortThroughBackendInstance"
+    actions = ["ssm:StartSession"]
+    resources = [
+      var.instance_arn,
+      "arn:${local.partition}:ssm:${local.region}::document/AWS-StartPortForwardingSessionToRemoteHost",
+    ]
+
+    condition {
+      test     = "BoolIfExists"
+      variable = "ssm:SessionDocumentAccessCheck"
+      values   = ["true"]
+    }
+  }
+
+  statement {
+    sid = "ManageOwnSessions"
+    actions = [
+      "ssm:ResumeSession",
+      "ssm:TerminateSession",
+      "ssmmessages:OpenDataChannel",
+    ]
+    resources = ["arn:${local.partition}:ssm:${local.region}:${local.account_id}:session/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "ssm:resourceTag/aws:ssmmessages:session-id"
+      values   = ["&{aws:userid}"]
+    }
+  }
+
+  statement {
+    sid = "ReadDatabaseConnectionParameters"
+    actions = [
+      "ssm:GetParameter",
+      "ssm:GetParameters",
+      "ssm:GetParametersByPath",
+    ]
+    resources = [
+      var.database_parameter_arn_prefix,
+      "${var.database_parameter_arn_prefix}/*",
+    ]
+  }
+
+  dynamic "statement" {
+    for_each = var.allow_ci_master_secret_read ? [var.master_user_secret_arn] : []
+
+    content {
+      sid       = "ReadDatabaseMasterSecret"
+      actions   = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"]
+      resources = [statement.value]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "migrate" {
+  name   = "${var.name_prefix}-github-migrate"
+  role   = aws_iam_role.migrate.id
+  policy = data.aws_iam_policy_document.migrate.json
 }

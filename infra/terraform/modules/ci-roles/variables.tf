@@ -45,6 +45,19 @@ variable "parameter_root_arn_prefix" {
   type = string
 }
 
+variable "database_parameter_arn_prefix" {
+  type = string
+}
+
+variable "master_user_secret_arn" {
+  type = string
+}
+
+variable "allow_ci_master_secret_read" {
+  type    = bool
+  default = false
+}
+
 variable "state_bucket_name" {
   type = string
 }

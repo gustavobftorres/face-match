@@ -3,6 +3,7 @@ locals {
   parameter_root          = "/${var.project}/${var.environment}"
   backend_parameter_path  = "${local.parameter_root}/backend"
   frontend_parameter_path = "${local.parameter_root}/frontend"
+  database_parameter_path = "${local.parameter_root}/database"
   state_key               = "envs/production/terraform.tfstate"
 }
 
@@ -32,6 +33,24 @@ module "backend" {
   google_redirect_uri    = coalesce(var.google_redirect_uri, "${module.edge.site_url}/auth/callback")
   secret_parameter_names = var.secret_parameter_names
   extra_parameters       = var.extra_backend_parameters
+}
+
+module "database" {
+  source = "../../modules/database"
+
+  name_prefix              = local.name_prefix
+  parameter_path           = local.database_parameter_path
+  vpc_id                   = module.backend.vpc_id
+  subnet_ids               = var.db_subnet_ids
+  client_security_group_id = module.backend.security_group_id
+  availability_zone        = module.backend.availability_zone
+  instance_class           = var.db_instance_class
+  allocated_storage_gb     = var.db_allocated_storage_gb
+  max_allocated_storage_gb = var.db_max_allocated_storage_gb
+  database_name            = var.db_name
+  master_username          = var.db_master_username
+  backup_retention_days    = var.db_backup_retention_days
+  deletion_protection      = var.db_deletion_protection
 }
 
 module "edge" {
@@ -64,6 +83,9 @@ module "ci_roles" {
   ecr_repository_arn            = module.backend.ecr_repository_arn
   instance_arn                  = module.backend.instance_arn
   frontend_parameter_arn_prefix = "${local.parameter_root_arn_prefix}/frontend"
+  database_parameter_arn_prefix = "${local.parameter_root_arn_prefix}/database"
+  master_user_secret_arn        = module.database.master_user_secret_arn
+  allow_ci_master_secret_read   = var.allow_ci_master_secret_read
   parameter_root_arn_prefix     = local.parameter_root_arn_prefix
   state_bucket_name             = var.state_bucket_name
   state_key                     = local.state_key

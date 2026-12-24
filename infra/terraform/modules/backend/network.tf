@@ -40,6 +40,10 @@ data "aws_subnets" "default" {
   }
 }
 
+data "aws_subnet" "instance" {
+  id = local.subnet_id
+}
+
 data "aws_ec2_managed_prefix_list" "cloudfront_origin_facing" {
   name = "com.amazonaws.global.cloudfront.origin-facing"
 }

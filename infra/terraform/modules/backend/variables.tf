@@ -13,7 +13,7 @@ variable "parameter_path" {
 
 variable "instance_type" {
   type    = string
-  default = "t3.medium"
+  default = "t3.small"
 }
 
 variable "cpu_credits" {
@@ -33,7 +33,12 @@ variable "root_volume_size_gb" {
 
 variable "swap_size_gb" {
   type    = number
-  default = 2
+  default = 4
+
+  validation {
+    condition     = var.swap_size_gb >= 2
+    error_message = "swap_size_gb must be at least 2 so a 2 GB instance survives indexing peaks."
+  }
 }
 
 variable "subnet_id" {

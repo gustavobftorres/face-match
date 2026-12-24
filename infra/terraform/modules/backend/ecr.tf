@@ -1,5 +1,9 @@
+locals {
+  ecr_repository_name = "${var.name_prefix}-backend"
+}
+
 resource "aws_ecr_repository" "backend" {
-  name                 = "${var.name_prefix}-backend"
+  name                 = local.ecr_repository_name
   image_tag_mutability = "IMMUTABLE"
 
   image_scanning_configuration {

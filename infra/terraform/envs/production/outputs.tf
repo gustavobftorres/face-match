@@ -54,6 +54,34 @@ output "frontend_parameter_path" {
   value = local.frontend_parameter_path
 }
 
+output "database_parameter_path" {
+  value = local.database_parameter_path
+}
+
+output "database_address" {
+  value = module.database.address
+}
+
+output "database_port" {
+  value = module.database.port
+}
+
+output "database_name" {
+  value = module.database.database_name
+}
+
+output "database_master_username" {
+  value = module.database.master_username
+}
+
+output "database_master_user_secret_arn" {
+  value = module.database.master_user_secret_arn
+}
+
+output "migrate_role_arn" {
+  value = module.ci_roles.migrate_role_arn
+}
+
 output "deploy_role_arn" {
   value = module.ci_roles.deploy_role_arn
 }

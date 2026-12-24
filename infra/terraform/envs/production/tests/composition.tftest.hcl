@@ -77,6 +77,17 @@ mock_provider "aws" {
     }
   }
 
+  mock_resource "aws_db_instance" {
+    defaults = {
+      address = "facematch-production-postgres.abcdefghijkl.us-east-1.rds.amazonaws.com"
+      master_user_secret = [{
+        kms_key_id    = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
+        secret_arn    = "arn:aws:secretsmanager:us-east-1:123456789012:secret:rds!db-00000000-0000-0000-0000-000000000000-AbCdEf"
+        secret_status = "active"
+      }]
+    }
+  }
+
   mock_resource "aws_eip" {
     defaults = {
       public_dns = "ec2-203-0-113-10.compute-1.amazonaws.com"
@@ -143,8 +154,18 @@ run "without_domain" {
   }
 
   assert {
-    condition     = output.backend_parameter_path == "/facematch/production/backend" && output.frontend_parameter_path == "/facematch/production/frontend"
+    condition     = output.backend_parameter_path == "/facematch/production/backend" && output.frontend_parameter_path == "/facematch/production/frontend" && output.database_parameter_path == "/facematch/production/database"
     error_message = "Parameter paths must derive from project and environment."
+  }
+
+  assert {
+    condition     = output.database_address == "facematch-production-postgres.abcdefghijkl.us-east-1.rds.amazonaws.com" && output.database_port == 5432 && output.database_name == "facematch" && output.database_master_username == "facematch_owner"
+    error_message = "The database connection facts must be exposed for the operator."
+  }
+
+  assert {
+    condition     = output.database_master_user_secret_arn == "arn:aws:secretsmanager:us-east-1:123456789012:secret:rds!db-00000000-0000-0000-0000-000000000000-AbCdEf"
+    error_message = "The master secret ARN must be exposed for the operator."
   }
 }
 
@@ -163,6 +184,11 @@ run "with_domain" {
   assert {
     condition     = output.app_base_domain == "example.com"
     error_message = "The base domain must be the configured domain."
+  }
+
+  assert {
+    condition     = output.database_address == "facematch-production-postgres.abcdefghijkl.us-east-1.rds.amazonaws.com"
+    error_message = "The database is planned regardless of the domain."
   }
 }
 

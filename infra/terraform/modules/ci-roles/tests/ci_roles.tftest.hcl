@@ -1,34 +1,38 @@
-mock_provider "aws" {
-  override_during = plan
+provider "aws" {
+  region                      = "us-east-1"
+  access_key                  = "test"
+  secret_key                  = "test"
+  skip_credentials_validation = true
+  skip_requesting_account_id  = true
+  skip_metadata_api_check     = true
+  skip_region_validation      = true
+}
 
-  mock_data "aws_iam_policy_document" {
-    defaults = {
-      json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
-    }
+override_data {
+  target = data.aws_caller_identity.current
+  values = {
+    account_id = "123456789012"
   }
+}
 
-  mock_data "aws_caller_identity" {
-    defaults = {
-      account_id = "123456789012"
-    }
+override_data {
+  target = data.aws_region.current
+  values = {
+    region = "us-east-1"
   }
+}
 
-  mock_data "aws_partition" {
-    defaults = {
-      partition = "aws"
-    }
+override_data {
+  target = data.aws_partition.current
+  values = {
+    partition = "aws"
   }
+}
 
-  mock_data "aws_region" {
-    defaults = {
-      region = "us-east-1"
-    }
-  }
-
-  mock_data "aws_iam_openid_connect_provider" {
-    defaults = {
-      arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
-    }
+override_data {
+  target = data.aws_iam_openid_connect_provider.github
+  values = {
+    arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
   }
 }
 
@@ -40,7 +44,9 @@ variables {
   ecr_repository_arn            = "arn:aws:ecr:us-east-1:123456789012:repository/facematch-production-backend"
   instance_arn                  = "arn:aws:ec2:us-east-1:123456789012:instance/i-0123456789abcdef0"
   frontend_parameter_arn_prefix = "arn:aws:ssm:us-east-1:123456789012:parameter/facematch/production/frontend"
+  database_parameter_arn_prefix = "arn:aws:ssm:us-east-1:123456789012:parameter/facematch/production/database"
   parameter_root_arn_prefix     = "arn:aws:ssm:us-east-1:123456789012:parameter/facematch/production"
+  master_user_secret_arn        = "arn:aws:secretsmanager:us-east-1:123456789012:secret:rds!db-00000000-0000-0000-0000-000000000000-AbCdEf"
   state_bucket_name             = "facematch-tfstate-123456789012"
   state_key                     = "envs/production/terraform.tfstate"
 }
@@ -49,7 +55,7 @@ run "trust_subjects" {
   command = plan
 
   assert {
-    condition = local.trust_subjects.terraform_plan == [
+    condition = jsondecode(aws_iam_role.terraform_plan.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
       "repo:example-owner/example-repo:ref:refs/heads/main",
       "repo:example-owner/example-repo:environment:production",
     ]
@@ -57,12 +63,7 @@ run "trust_subjects" {
   }
 
   assert {
-    condition     = local.trust_subjects.terraform_apply == ["repo:example-owner/example-repo:environment:production"]
-    error_message = "The apply role is assumable only from the protected environment."
-  }
-
-  assert {
-    condition = local.trust_subjects.deploy == [
+    condition = jsondecode(aws_iam_role.deploy.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
       "repo:example-owner/example-repo:ref:refs/heads/main",
       "repo:example-owner/example-repo:environment:production",
     ]
@@ -70,8 +71,82 @@ run "trust_subjects" {
   }
 
   assert {
-    condition     = alltrue([for subject in flatten(values(local.trust_subjects)) : !strcontains(subject, "pull_request") && !strcontains(subject, "*")])
-    error_message = "No role may trust pull request or wildcard subjects."
+    condition     = jsondecode(aws_iam_role.terraform_apply.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:example-owner/example-repo:environment:production"
+    error_message = "The apply role is assumable only from the protected environment."
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role.migrate.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:example-owner/example-repo:environment:production"
+    error_message = "The migrate role is assumable only from the protected environment."
+  }
+
+  assert {
+    condition = alltrue([
+      for role in [aws_iam_role.deploy, aws_iam_role.terraform_plan, aws_iam_role.terraform_apply, aws_iam_role.migrate] :
+      !strcontains(role.assume_role_policy, "pull_request") && !strcontains(role.assume_role_policy, "*") && jsondecode(role.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:aud"] == "sts.amazonaws.com"
+    ])
+    error_message = "No role may trust pull request or wildcard subjects, and every role requires the STS audience."
+  }
+}
+
+run "migrate_role_without_secret_read" {
+  command = plan
+
+  assert {
+    condition     = !strcontains(aws_iam_role_policy.migrate.policy, "secretsmanager")
+    error_message = "By default the pipeline cannot read the database master secret."
+  }
+
+  assert {
+    condition = one([
+      for statement in jsondecode(aws_iam_role_policy.migrate.policy).Statement : statement if statement.Sid == "ForwardPortThroughBackendInstance"
+      ]).Resource == [
+      "arn:aws:ssm:us-east-1::document/AWS-StartPortForwardingSessionToRemoteHost",
+      "arn:aws:ec2:us-east-1:123456789012:instance/i-0123456789abcdef0",
+    ]
+    error_message = "Sessions are limited to the backend instance and the remote-host port forwarding document."
+  }
+
+  assert {
+    condition = one([
+      for statement in jsondecode(aws_iam_role_policy.migrate.policy).Statement : statement if statement.Sid == "ManageOwnSessions"
+    ]).Condition.StringEquals["ssm:resourceTag/aws:ssmmessages:session-id"] == "$${aws:userid}"
+    error_message = "Sessions can only be resumed or ended by the caller that started them."
+  }
+
+  assert {
+    condition     = !strcontains(aws_iam_role_policy.migrate.policy, "ssm:SendCommand") && !strcontains(aws_iam_role_policy.migrate.policy, "SSM-SessionManagerRunShell")
+    error_message = "The migrate role gets no shell on the instance."
+  }
+
+  assert {
+    condition     = !strcontains(aws_iam_role_policy.deploy.policy, "secretsmanager") && !strcontains(aws_iam_role_policy.deploy.policy, "ssm:StartSession") && !strcontains(aws_iam_role_policy.terraform_plan.policy, "secretsmanager")
+    error_message = "Roles assumable from main never reach the master secret or open sessions."
+  }
+
+  assert {
+    condition     = !strcontains(aws_iam_role_policy.terraform_apply.policy, "secretsmanager:GetSecretValue")
+    error_message = "The apply role manages the secret's lifecycle without reading its value."
+  }
+}
+
+run "migrate_role_with_secret_read" {
+  command = plan
+
+  variables {
+    allow_ci_master_secret_read = true
+  }
+
+  assert {
+    condition = one([
+      for statement in jsondecode(aws_iam_role_policy.migrate.policy).Statement : statement if statement.Sid == "ReadDatabaseMasterSecret"
+    ]).Resource == "arn:aws:secretsmanager:us-east-1:123456789012:secret:rds!db-00000000-0000-0000-0000-000000000000-AbCdEf"
+    error_message = "When enabled, the migrate role reads only this database's master secret."
+  }
+
+  assert {
+    condition     = !strcontains(aws_iam_role_policy.deploy.policy, "secretsmanager")
+    error_message = "Enabling pipeline migrations must not widen the deploy role."
   }
 }
 

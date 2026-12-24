@@ -12,24 +12,38 @@ Papéis IAM assumidos pelo GitHub Actions com OIDC, sem chaves de longa duraçã
 |---|---|---|
 | `<prefixo>-github-deploy` | `ref:refs/heads/main` ou `environment:production` | Sincronizar o bucket do frontend; criar e consultar invalidações nesta distribuição; push neste repositório ECR; `ssm:SendCommand` com `AWS-RunShellScript` nesta instância e leitura do resultado; leitura dos parâmetros de build do frontend. |
 | `<prefixo>-github-terraform-plan` | `ref:refs/heads/main` ou `environment:production` | Leitura do estado, escrita só do arquivo de lock, e ações de leitura dos serviços usados. |
-| `<prefixo>-github-terraform-apply` | somente `environment:production` | Escrita do estado e gestão dos recursos do projeto. |
+| `<prefixo>-github-terraform-apply` | somente `environment:production` | Escrita do estado e gestão dos recursos do projeto, inclusive o RDS e o ciclo de vida do segredo mestre (sem ler o valor). |
+| `<prefixo>-github-migrate` | somente `environment:production` | `ssm:StartSession` nesta instância com o documento `AWS-StartPortForwardingSessionToRemoteHost`; retomar e encerrar apenas as próprias sessões; leitura dos parâmetros de conexão do banco. Com `allow_ci_master_secret_read = true`, também `GetSecretValue` no segredo mestre deste banco. |
 
 Um job que declara `environment: production` recebe o `sub` do ambiente, não o do branch; por isso os papéis de deploy e de plan aceitam os dois. Nenhum papel aceita `pull_request`, e o ambiente só admite o branch `main`; por isso o plan roda apenas a partir de `main` (push ou `workflow_dispatch`). Um plan em pull request exigiria outro ambiente e um papel sem leitura dos parâmetros SecureString. O ambiente deve existir e estar protegido antes de estes papéis serem criados (passo 3 de `infra/terraform/README.md`).
 
+## Por que um papel migrate separado
+
+O acesso ao banco privado para migrações passa por um túnel SSM pela instância. Esse acesso não foi dado ao papel de deploy, porque ele também é assumível a partir de `refs/heads/main`, sem a aprovação do ambiente. Também não foi somado ao papel de apply: ele já é o papel mais amplo e não deve ser o que um job de migração assume. O papel migrate confia apenas em `environment:production`, não tem `SendCommand` nem o documento de shell, e sozinho não tem credencial de banco.
+
+`allow_ci_master_secret_read` decide quem roda migrações:
+
+- `false` (padrão): o pipeline abre o túnel, mas não tem a senha mestre. Migrações, `provision_context` e `provision_tenant` são feitos pelo operador. A senha mestre só é legível por quem tem credenciais de administrador da conta.
+- `true`: um job no ambiente `production` lê o segredo e roda as migrações antes do deploy. Em troca, qualquer workflow que os revisores do ambiente aprovarem passa a ter o usuário mestre, que ignora RLS e enxerga todos os tenants. Só ligue com revisores obrigatórios ativos e restrição de branch em `main`.
+
+A URL do dono é montada no runner a partir do segredo e do túnel, e nunca é enviada à instância.
+
 ## O que é amplo e por quê
+
+- **Migrate: o destino do túnel não é restringível por IAM.** O documento de encaminhamento aceita qualquer `host` e porta alcançáveis a partir da instância, não só o RDS. Quem assume o papel tem, na prática, o alcance de rede da instância, o que provavelmente inclui o endpoint de metadados dela e, por ele, as credenciais do papel da instância (não verificado em uma instância real). Por isso o papel fica atrás do ambiente protegido.
 
 - **Deploy: `AWS-RunShellScript` é root na instância.** Quem assume o papel executa qualquer comando nela e, portanto, alcança os segredos do backend. Restringe-se ao recurso (uma instância, um documento). `GetCommandInvocation`, `ListCommandInvocations` e `ListCommands` não aceitam restrição por recurso. Um documento SSM próprio com script fixo reduziria isso e fica para a tarefa de deploy.
 - **Plan lê os parâmetros do projeto, inclusive os SecureString.** O provider consulta cada parâmetro com decifragem ao atualizar o estado. Por isso o papel não é assumível em `pull_request`: só workflows em `main` ou no ambiente protegido `production` chegam a esses valores.
 - **Plan usa `Describe*`/`Get*`/`List*` em `*`** para EC2, CloudFront, ECR, IAM, Route 53, ACM e configuração de buckets, porque essas leituras não aceitam, na prática, restrição por recurso. Não inclui leitura de objetos S3 fora do estado.
-- **Apply tem `ec2:*`, `cloudfront:*`, `route53:*` e `acm:*` em `*`.** Os ARNs desses recursos não são previsíveis antes da criação. S3, ECR, SSM e IAM são limitados aos recursos e ao prefixo de nome do projeto.
+- **Apply tem `ec2:*`, `rds:*`, `cloudfront:*`, `route53:*` e `acm:*` em `*`.** Com `rds:*` ele poderia redefinir a senha mestre modificando a instância do banco; isso reforça que o papel equivale a administrador. Os ARNs desses recursos não são previsíveis antes da criação. S3, ECR, SSM e IAM são limitados aos recursos e ao prefixo de nome do projeto.
 - **Apply gerencia IAM com o prefixo do projeto, inclusive os próprios papéis.** Ele pode ampliar as próprias permissões; equivale a administrador da conta. A proteção real é o ambiente `production` do GitHub com revisores obrigatórios e a restrição de branch do ambiente.
 
 O primeiro `terraform apply` é feito pelo operador com credenciais próprias, pois é ele que cria estes papéis.
 
 ## Entradas
 
-`name_prefix`, `github_repository` (`dono/nome`), `github_environment` (`production`), `deploy_branch` (`main`), `frontend_bucket_arn`, `distribution_arn`, `ecr_repository_arn`, `instance_arn`, `frontend_parameter_arn_prefix`, `parameter_root_arn_prefix`, `state_bucket_name`, `state_key`.
+`name_prefix`, `github_repository` (`dono/nome`), `github_environment` (`production`), `deploy_branch` (`main`), `frontend_bucket_arn`, `distribution_arn`, `ecr_repository_arn`, `instance_arn`, `frontend_parameter_arn_prefix`, `database_parameter_arn_prefix`, `parameter_root_arn_prefix`, `master_user_secret_arn`, `allow_ci_master_secret_read` (`false`), `state_bucket_name`, `state_key`.
 
 ## Saídas
 
-`deploy_role_arn`, `terraform_plan_role_arn`, `terraform_apply_role_arn`.
+`deploy_role_arn`, `terraform_plan_role_arn`, `terraform_apply_role_arn`, `migrate_role_arn`.

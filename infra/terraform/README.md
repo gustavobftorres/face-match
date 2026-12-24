@@ -10,7 +10,9 @@ visitante ── HTTPS ──> CloudFront (uma distribuição, uma origem por ho
                          │             função viewer-request: caminho sem extensão -> /index.html
                          └─ /api/* ──> EC2 (HTTP na porta de origem, sem cache, Host do visitante preservado)
                                          Docker Compose: API + worker Celery + Beat + Redis
-                                         └─> Neon (PostgreSQL + pgvector, externo)
+                                         └─> RDS PostgreSQL 16 + pgvector (privado, só o security group da instância)
+
+operador / job no ambiente production ── túnel SSM pela instância ──> RDS (migrações com o usuário mestre)
 ```
 
 - O frontend e a API compartilham a mesma origem em cada hostname. Os cookies `__Host-` e a checagem estrita de `Origin` continuam válidos (ADR-004) e a lista CORS fica vazia.
@@ -25,12 +27,13 @@ visitante ── HTTPS ──> CloudFront (uma distribuição, uma origem por ho
 | `bootstrap/` | Bucket S3 do estado e provedor OIDC do GitHub. Estado local, aplicado uma vez à mão. |
 | `modules/edge/` | Bucket do frontend, CloudFront, função da SPA, Route 53 e ACM opcionais, parâmetros de build do frontend. |
 | `modules/backend/` | EC2, perfil IAM, security group, Elastic IP, ECR e parâmetros SSM do backend. |
-| `modules/ci-roles/` | Papéis IAM assumidos pelo GitHub Actions via OIDC (deploy, plan, apply). |
+| `modules/database/` | RDS PostgreSQL, subnet group, security group, parameter group e parâmetros de conexão. Contém o roteiro de papéis no RDS, do túnel e da migração de dados. |
+| `modules/ci-roles/` | Papéis IAM assumidos pelo GitHub Actions via OIDC (deploy, plan, apply, migrate). |
 | `envs/production/` | Composição dos módulos, backend S3 parcial e exemplo de variáveis. |
 
 ## Sequência do operador
 
-Use credenciais de administrador da conta AWS na máquina do operador. A região padrão é `us-east-1`. Alinhe `aws_region` com a região do Neon antes do primeiro apply, porque trocar depois recria a instância.
+Use credenciais de administrador da conta AWS na máquina do operador. A região padrão é `us-east-1`. Escolha `aws_region` antes do primeiro apply, porque trocar depois recria a instância e o banco. O operador precisa do AWS CLI com o plugin do Session Manager, `jq` e um cliente PostgreSQL 16 (`psql`, `pg_dump`, `pg_restore`).
 
 1. Bootstrap, uma vez por conta:
    ```bash
@@ -46,7 +49,7 @@ Use credenciais de administrador da conta AWS na máquina do operador. A região
    terraform init -backend-config="bucket=<state_bucket_name>" -backend-config="region=<aws_region>"
    ```
    Preencha `state_bucket_name` em `terraform.tfvars` com o mesmo valor. `terraform.tfvars` e `backend.hcl` são ignorados pelo git.
-3. Criar o ambiente `production` no GitHub antes do primeiro apply. Os papéis de apply e de deploy confiam no `sub` `repo:<dono>/<repo>:environment:production`; sem o ambiente protegido, qualquer workflow do repositório que declare `environment: production` assumiria esses papéis assim que eles existissem. Exija revisores e restrinja os branches de deploy a `main`:
+3. Criar o ambiente `production` no GitHub antes do primeiro apply. Os papéis de apply, de migrate e de deploy confiam no `sub` `repo:<dono>/<repo>:environment:production`; sem o ambiente protegido, qualquer workflow do repositório que declare `environment: production` assumiria esses papéis assim que eles existissem. Exija revisores e restrinja os branches de deploy a `main`:
    ```bash
    REPO=<dono>/<repo>
    REVIEWER_ID=$(gh api user --jq .id)
@@ -61,21 +64,75 @@ Use credenciais de administrador da conta AWS na máquina do operador. A região
    gh api "repos/$REPO/environments/production" --jq '.protection_rules[].type'
    ```
    Pela interface: Settings → Environments → New environment → `production` → Required reviewers → Deployment branches and tags → Selected branches and tags → `main`. A última chamada deve listar `required_reviewers` e `branch_policy`. Revisores obrigatórios exigem repositório público ou um plano do GitHub que ofereça o recurso em repositórios privados; se a chamada recusar `reviewers`, não aplique os papéis de CI antes de resolver isso.
-4. Aplicar sem domínio (`domain_name = null`):
+4. Conferir a conta e a zona antes do primeiro apply. Liste as zonas que oferecem a classe do banco e o tipo da instância, escolha uma subnet pública em uma zona presente nas duas listas e fixe-a em `subnet_id` desde o início; o banco é criado na zona dessa subnet:
+   ```bash
+   aws rds describe-orderable-db-instance-options --engine postgres --engine-version 16 \
+     --db-instance-class db.t4g.micro \
+     --query 'OrderableDBInstanceOptions[].AvailabilityZones[].Name' --output text
+   aws ec2 describe-instance-type-offerings --location-type availability-zone \
+     --filters Name=instance-type,Values=t3.small --query 'InstanceTypeOfferings[].Location' --output text
+   aws ec2 describe-subnets --filters Name=default-for-az,Values=true \
+     --query 'Subnets[].[SubnetId,AvailabilityZone]' --output text
+   ```
+   Se a primeira consulta vier vazia, repita com uma versão completa (`aws rds describe-db-engine-versions --engine postgres --query 'DBEngineVersions[].EngineVersion'` lista as `16.x`). Pontos de conta, não verificados aqui:
+   - Uma conta no plano Free da AWS pode recusar a retenção de backup de 7 dias na criação do RDS. A saída é `db_backup_retention_days = 1` e novo apply, ou migrar a conta para o plano Paid.
+   - O plano Free expira em seis meses ou quando os créditos acabam, e os recursos são encerrados. A produção precisa estar no plano Paid antes disso.
+   - Contas recém-criadas podem receber do CloudFront o erro de que a conta precisa ser verificada ao criar a distribuição. Abra um caso no suporte da AWS e reaplique depois da liberação; o restante do apply não se perde.
+5. Aplicar sem domínio (`domain_name = null`):
    ```bash
    terraform apply
    terraform output
    ```
-5. Gravar os segredos fora do Terraform. Os parâmetros nascem com o valor `CHANGE_ME` e o Terraform nunca mais os lê nem sobrescreve:
+   O primeiro apply cria o RDS e leva de dez a quinze minutos.
+6. Preparar o banco pelo túnel SSM, logo após o primeiro apply e antes de qualquer outra coisa ser construída sobre ele: se o dono das migrações não puder ter `BYPASSRLS`, a decisão pelo RDS precisa ser revista enquanto o banco ainda está vazio. O usuário mestre fica só na máquina do operador. O roteiro completo, com as verificações de papel exigidas pelo ADR-002, está em `modules/database/README.md`. Em um terminal, abra o túnel:
+   ```bash
+   aws ssm start-session --target "$(terraform output -raw instance_id)" \
+     --document-name AWS-StartPortForwardingSessionToRemoteHost \
+     --parameters "{\"host\":[\"$(terraform output -raw database_address)\"],\"portNumber\":[\"5432\"],\"localPortNumber\":[\"15432\"]}"
+   ```
+   Em outro, no mesmo diretório, monte a URL do dono e execute a verificação que bloqueia tudo o que vem depois:
+   ```bash
+   export PGPASSWORD=$(aws secretsmanager get-secret-value \
+     --secret-id "$(terraform output -raw database_master_user_secret_arn)" \
+     --query SecretString --output text | jq -r .password)
+   export OWNER_URL="postgresql://$(terraform output -raw database_master_username)@127.0.0.1:15432/$(terraform output -raw database_name)?sslmode=require"
+   psql "$OWNER_URL" -v ON_ERROR_STOP=1 <<'SQL'
+   ALTER ROLE CURRENT_USER BYPASSRLS;
+   DO $$
+   BEGIN
+     IF NOT (SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user) THEN
+       RAISE EXCEPTION 'o dono das migracoes nao tem BYPASSRLS';
+     END IF;
+   END $$;
+   SQL
+   echo "verificacao do dono: $?"
+   ```
+   Só continue se a última linha mostrar `0`. Qualquer outro valor significa que o `ALTER ROLE` foi recusado ou que o atributo não ficou ativo: pare, não rode as migrações e siga a alternativa do papel dono dedicado em `modules/database/README.md`. Com `0`:
+   ```bash
+   (cd ../../../../apps/backend && DATABASE_URL="$OWNER_URL" venv/bin/python -m app.db.migrate)
+   psql "$OWNER_URL" -v ON_ERROR_STOP=1
+   ```
+   Dentro do `psql`, para a senha não ficar no histórico do shell:
+   ```sql
+   CREATE ROLE app_runtime LOGIN PASSWORD '<senha forte>' NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB;
+   ```
+   E então:
+   ```bash
+   (cd ../../../../apps/backend && DATABASE_URL="$OWNER_URL" venv/bin/python -m app.db.provision_context app_runtime)
+   unset PGPASSWORD OWNER_URL
+   ```
+7. Gravar os segredos fora do Terraform. Os parâmetros nascem com o valor `CHANGE_ME` e o Terraform nunca mais os lê nem sobrescreve:
    ```bash
    aws ssm put-parameter --overwrite --type SecureString \
-     --name /facematch/production/backend/DATABASE_URL --value '<url do papel app_runtime>'
+     --name /facematch/production/backend/DATABASE_URL \
+     --value 'postgresql://app_runtime:<senha codificada para URL>@<database_address>:5432/<database_name>?sslmode=require'
    aws ssm put-parameter --overwrite --type SecureString \
      --name /facematch/production/backend/GOOGLE_CLIENT_SECRET --value '<segredo>'
    ```
-   `DATABASE_URL` é sempre a URL do papel `app_runtime`. A URL do dono das migrações (`DATABASE_ADMIN_URL`) nunca vai para a instância nem para o SSM; os módulos rejeitam esse nome.
-6. Publicar o frontend e a imagem (tarefas posteriores) e fazer o smoke test do Hub em `https://<distribution_domain_name>`. Os hosts do Hub vêm do parâmetro `HUB_HOSTS`, gerado pelo Terraform; nada é registrado no banco para eles. Apenas hostnames de clientes são vinculados a tenants, com `python -m app.db.provision_tenant --hostname ...` (`AGENTS.md` seção 3).
-7. Quando o domínio existir, defina `domain_name` e reaplique em dois passos se a zona for criada aqui, porque o certificado só valida depois que o registrador aponta para os name servers da zona:
+   `DATABASE_URL` é sempre a URL do papel `app_runtime`. A URL do dono das migrações (`DATABASE_ADMIN_URL`, o usuário mestre do RDS) nunca vai para a instância nem para o SSM; os módulos rejeitam esse nome e o papel da instância não tem acesso ao Secrets Manager.
+8. Publicar o frontend e a imagem (tarefas posteriores) e fazer o smoke test do Hub em `https://<distribution_domain_name>`. Os hosts do Hub vêm do parâmetro `HUB_HOSTS`, gerado pelo Terraform; nada é registrado no banco para eles. Apenas hostnames de clientes são vinculados a tenants, com `python -m app.db.provision_tenant --hostname ...` (`AGENTS.md` seção 3).
+9. No cutover, migrar os dados do Neon para o RDS seguindo a seção "Migração de dados" de `modules/database/README.md`. Até lá o piloto do ADR-012 continua sendo a implantação viva.
+10. Quando o domínio existir, defina `domain_name` e reaplique em dois passos se a zona for criada aqui, porque o certificado só valida depois que o registrador aponta para os name servers da zona:
    ```bash
    terraform apply -target=module.edge.aws_route53_zone.this
    terraform output route53_name_servers
@@ -92,9 +149,10 @@ terraform fmt -check -recursive infra/terraform
 (cd infra/terraform/modules/edge && terraform init -backend=false && terraform test)
 (cd infra/terraform/modules/backend && terraform init -backend=false && terraform test)
 (cd infra/terraform/modules/ci-roles && terraform init -backend=false && terraform test)
+(cd infra/terraform/modules/database && terraform init -backend=false && terraform test)
 ```
 
-Os testes usam `mock_provider` e `command = plan`. Não chamam a AWS. Cobrem as variantes com e sem domínio, zona existente, subnet explícita, os sujeitos de confiança dos papéis e a rejeição da URL do dono.
+Os testes usam `command = plan` e não chamam a AWS. A maioria usa `mock_provider`. Os que inspecionam o JSON real das políticas IAM (`modules/ci-roles/tests` e `modules/backend/tests/instance_policy.tftest.hcl`) usam o provider real com credenciais fictícias, validações desligadas e todas as fontes de dados remotas substituídas por `override_data`. Cobrem as variantes com e sem domínio, zona existente, subnet explícita, o banco privado e protegido, os sujeitos de confiança e as permissões dos papéis, e a rejeição da URL do dono.
 
 ## Decisões e limites conhecidos
 
@@ -105,6 +163,9 @@ Os testes usam `mock_provider` e `command = plan`. Não chamam a AWS. Cobrem as 
 - **Sem SSH.** Não há par de chaves nem porta 22. O acesso é pelo SSM Session Manager. IMDSv2 é obrigatório com limite de um salto, portanto contêineres não alcançam as credenciais da instância.
 - **AMI e user data.** A AMI vem do parâmetro público do Amazon Linux 2023. Mudanças de AMI ou de `user_data` são ignoradas após a criação para não substituir a instância que guarda mídia local. Para aplicar um novo `user_data`, use `terraform apply -replace=module.backend.aws_instance.backend` depois de salvar `/opt/facematch/data`.
 - **Mídia local.** `STORAGE_BACKEND=local` grava uploads diretos (ADR-013) no volume raiz da instância, em `/opt/facematch/data/media`. Não há backup automático nem bucket de mídia. O volume é apagado com a instância.
+- **Banco no RDS.** Instância única `db.t4g.micro`, single-AZ, criada na zona da subnet da instância EC2 (a zona vem da subnet, conhecida no plano, e mudanças posteriores são ignoradas, então substituir a instância EC2 com `-replace` nunca planeja a substituição do banco), sem endereço público e acessível apenas pelo security group do backend. Uma falha da zona ou da instância do banco derruba o serviço até a recuperação; os backups automáticos de sete dias e o snapshot final cobrem perda de dados, não disponibilidade. `deletion_protection` impede o `terraform destroy` até ser desligado em um apply anterior. As subnets padrão são públicas, mas o banco não recebe IP público. Com 1 GB de memória o banco aceita poucas dezenas de conexões: mantenha `DB_POOL_MAX_SIZE` baixo (por exemplo `4` por processo em `extra_backend_parameters`).
+- **Senha mestre.** `manage_master_user_password = true`: o RDS gera a senha, guarda no Secrets Manager e a rotaciona a cada sete dias. A alternativa sem custo, `password_wo`, também fica fora do estado, mas exigiria gerar, guardar e rotacionar a senha à mão e passá-la ao Terraform a cada troca. Os cerca de US$ 0,40 por mês compram rotação automática e um único lugar auditável (CloudTrail) de leitura. Como a senha muda, a URL do dono é sempre montada na hora a partir do segredo e nunca guardada.
+- **Migrações pelo pipeline.** O papel `github-migrate` só é assumível no ambiente `production` e abre o túnel, mas por padrão não lê o segredo mestre (`allow_ci_master_secret_read = false`), então as migrações são feitas pelo operador. Ligar a variável permite que um job aprovado rode migrações e, em troca, coloca o usuário mestre ao alcance de qualquer workflow aprovado nesse ambiente. Detalhes em `modules/ci-roles/README.md`.
 - **Segredos e estado.** Os placeholders usam `value_wo`, então o valor nunca entra no estado. O papel de plan ainda consegue ler os parâmetros do projeto, porque o provider consulta cada parâmetro ao atualizar o estado; por isso ele só é assumível a partir de `main` e do ambiente `production`, nunca de pull requests.
 - **Parâmetros String não aceitam valor vazio.** `GOOGLE_CLIENT_ID` só é criado quando a variável `google_client_id` é informada.
 - **URI de redirecionamento do Google.** Há um único `GOOGLE_REDIRECT_URI`, derivado da origem do Hub. Sobrescreva com `google_redirect_uri` se o fluxo de Drive precisar de outro host.
@@ -112,16 +173,23 @@ Os testes usam `mock_provider` e `command = plan`. Não chamam a AWS. Cobrem as 
 
 ## Custo mensal aproximado
 
-Cerca de US$ 37 por mês em `us-east-1` com preços sob demanda:
+Cerca de US$ 36 a 37 por mês em `us-east-1` com preços sob demanda:
 
 | Item | US$/mês |
 |---|---|
-| EC2 `t3.medium` com `cpu_credits = "standard"` | ~30,4 |
+| EC2 `t3.small` (2 vCPU, 2 GB) com `cpu_credits = "standard"` | ~15,2 |
 | EBS gp3 de 30 GB | ~2,4 |
 | IPv4 público do Elastic IP | ~3,7 |
+| RDS `db.t4g.micro` single-AZ | ~11,7 |
+| Armazenamento RDS gp3 de 20 GB | ~2,3 |
+| Backups automáticos do RDS | 0 até o tamanho do banco |
+| Segredo da senha mestre no Secrets Manager | 0,4 |
 | Zona Route 53 (só com domínio) | 0,5 |
 | CloudFront, S3, ECR, SSM | centavos no volume inicial; a transferência de fotos pelo CloudFront cresce com o uso |
+| **Total** | **~35,7 sem domínio, ~36,2 com domínio** |
 
-O domínio e o Neon são cobrados à parte.
+O registro do domínio é cobrado à parte. O armazenamento do RDS cresce sozinho até 50 GB (~US$ 5,8 no teto). Performance Insights, monitoramento avançado e exportação de logs ficam desligados para não gerar custo.
 
-`cpu_credits` vale `standard` por padrão: ao esgotar os créditos acumulados, a `t3.medium` é limitada à linha de base de 20% por vCPU em vez de gerar cobrança. Com `unlimited` a instância mantém o desempenho, e uma indexação sustentada em 100% das duas vCPUs pode somar até cerca de US$ 72 por mês em créditos excedentes (US$ 0,05 por vCPU-hora). Use `unlimited` de forma consciente, por exemplo durante uma importação grande.
+A `t3.small` tem 2 GB de memória para API, worker, Beat e Redis, por isso o swap padrão é de 4 GB (mínimo aceito: 2 GB). Se a indexação ficar lenta ou o swap for usado de forma contínua, o caminho de upgrade é `instance_type = "t3.medium"` (4 GB, cerca de US$ 15 a mais por mês): o Terraform para a instância, troca o tipo e a religa, com alguns minutos de indisponibilidade e o mesmo Elastic IP, volume e dados. Fixe `subnet_id` antes, para que a troca de tipo não mude a subnet e substitua a instância. O swap já criado não muda com a variável; ajuste-o à mão na instância se precisar.
+
+`cpu_credits` vale `standard` por padrão: ao esgotar os créditos acumulados, a `t3.small` (como a `t3.medium`) é limitada à linha de base de 20% por vCPU em vez de gerar cobrança. Com `unlimited` a instância mantém o desempenho, e uma indexação sustentada em 100% das duas vCPUs pode somar até cerca de US$ 72 por mês em créditos excedentes (US$ 0,05 por vCPU-hora). Use `unlimited` de forma consciente, por exemplo durante uma importação grande.

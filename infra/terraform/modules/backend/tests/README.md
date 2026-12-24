@@ -1,5 +1,7 @@
 # Testes do módulo backend
 
+`instance_policy.tftest.hcl` usa o provider real com credenciais fictícias e fontes de dados substituídas para renderizar a política IAM de verdade: confirma que o papel da instância não menciona Secrets Manager nem RDS, lê apenas o próprio caminho de parâmetros, puxa só do repositório do projeto, que a zona e a VPC entregues ao módulo `database` são conhecidas no plano, antes de a instância existir, que o tipo padrão é `t3.small` e que swap menor que 2 GB é rejeitado.
+
 `backend.tftest.hcl` planeja o módulo com `mock_provider`, sem credenciais. Verifica: listas em JSON para o pydantic-settings, cookies seguros, placeholders SecureString write-only, ausência de `DATABASE_ADMIN_URL`, IMDSv2 obrigatório, raiz gp3 cifrada de 30 GB, entrada só pela prefix list na porta da API, ECR imutável com scan, a consulta à VPC padrão sem `subnet_id`, o uso da VPC da subnet informada (sem consultas à VPC padrão) com `subnet_id`, `cpu_credits` padrão `standard`, o `name_prefix` do security group, e a rejeição de nomes de URL de banco indevidos.
 
 ```bash

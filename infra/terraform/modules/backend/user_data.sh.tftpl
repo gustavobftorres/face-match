@@ -1,0 +1,47 @@
+#!/bin/bash
+set -euo pipefail
+
+dnf install -y docker amazon-ecr-credential-helper
+
+install -d -m 0755 /etc/docker
+cat > /etc/docker/daemon.json <<'JSON'
+{
+  "log-driver": "json-file",
+  "log-opts": {
+    "max-size": "20m",
+    "max-file": "5"
+  }
+}
+JSON
+
+compose_tmp="$(mktemp -d)"
+compose_url="https://github.com/docker/compose/releases/download/${docker_compose_version}/docker-compose-linux-x86_64"
+curl -fsSL --retry 5 -o "$compose_tmp/docker-compose-linux-x86_64" "$compose_url"
+curl -fsSL --retry 5 -o "$compose_tmp/docker-compose-linux-x86_64.sha256" "$compose_url.sha256"
+(cd "$compose_tmp" && sha256sum -c docker-compose-linux-x86_64.sha256)
+install -d -m 0755 /usr/local/lib/docker/cli-plugins
+install -m 0755 "$compose_tmp/docker-compose-linux-x86_64" /usr/local/lib/docker/cli-plugins/docker-compose
+rm -rf "$compose_tmp"
+
+install -d -m 0700 /root/.docker
+cat > /root/.docker/config.json <<'JSON'
+{
+  "credHelpers": {
+    "${ecr_registry}": "ecr-login"
+  }
+}
+JSON
+
+if [ ! -f /swapfile ] && [ "${swap_size_mb}" -gt 0 ]; then
+  dd if=/dev/zero of=/swapfile bs=1M count="${swap_size_mb}" status=none
+  chmod 0600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo "/swapfile none swap sw 0 0" >> /etc/fstab
+fi
+
+install -d -m 0750 "${app_directory}"
+install -d -m 0750 -o 1000 -g 1000 "${host_data_directory}"
+install -d -m 0750 -o 1000 -g 1000 "${host_data_directory}/thumbnails" "${host_data_directory}/media"
+
+systemctl enable --now docker

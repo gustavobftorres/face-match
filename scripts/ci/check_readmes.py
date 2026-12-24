@@ -3,8 +3,8 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SOURCE_SUFFIXES = {".py", ".ts", ".tsx", ".sql", ".css", ".mjs", ".js", ".sh"}
-ROOTS = ("apps/", "scripts/")
+SOURCE_SUFFIXES = {".py", ".ts", ".tsx", ".sql", ".css", ".mjs", ".js", ".sh", ".tf", ".hcl", ".yaml"}
+ROOTS = ("apps/", "scripts/", "infra/")
 
 
 def main() -> int:

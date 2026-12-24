@@ -1,0 +1,20 @@
+aws_region        = "us-east-1"
+state_bucket_name = "facematch-tfstate-123456789012"
+github_repository = "gustavobftorres/face-match"
+
+github_subject_prefix = "repo:OWNER@OWNER_ID/REPO@REPO_ID"
+
+instance_type     = "t3.small"
+cpu_credits       = "standard"
+
+domain_name        = null
+create_hosted_zone = true
+
+db_instance_class           = "db.t4g.micro"
+allow_ci_master_secret_read = false
+
+google_client_id = null
+
+extra_backend_parameters = {
+  DB_POOL_MAX_SIZE = "4"
+}

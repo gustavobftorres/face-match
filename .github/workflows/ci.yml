@@ -17,6 +17,7 @@ env:
   PYTHON_VERSION: "3.11"
   NODE_VERSION: "22"
   RUFF_VERSION: "0.14.14"
+  TERRAFORM_VERSION: "1.15.8"
 
 jobs:
   changes:
@@ -29,6 +30,7 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend == 'true' || github.event_name != 'pull_request' }}
       backend: ${{ steps.filter.outputs.backend == 'true' || github.event_name != 'pull_request' }}
       docker: ${{ steps.filter.outputs.docker == 'true' || github.event_name != 'pull_request' }}
+      infra: ${{ steps.filter.outputs.infra == 'true' || github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
@@ -51,9 +53,14 @@ jobs:
               - "apps/backend/.dockerignore"
               - "apps/backend/app/**"
               - "apps/backend/Dockerfile"
-              - "apps/backend/requirements.txt"
+              - "apps/backend/requirements*.txt"
+              - "apps/backend/scripts/**"
               - "apps/backend/start.sh"
               - "apps/backend/start_worker.sh"
+            infra:
+              - *shared
+              - ".github/workflows/**"
+              - "infra/**"
 
   governance:
     name: Governance (comments & READMEs)
@@ -250,10 +257,30 @@ jobs:
           'import face_recognition; from app.main import app;
           assert any(getattr(route, "path", "") == "/eventos/{event_slug}" for route in app.routes)'
 
+  infra:
+    name: Infra (shell lint, Terraform fmt, validate, tests)
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - name: Install actionlint
+        run: |
+          scripts/ci/install-actionlint.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: scripts/ci/infra-checks.sh
+
   ci-gate:
     name: CI Pipeline
     if: always()
-    needs: [changes, governance, frontend, backend-lint, migrations, backend-tests, security, docker]
+    needs: [changes, governance, frontend, backend-lint, migrations, backend-tests, security, docker, infra]
     runs-on: ubuntu-latest
     steps:
       - name: Require every executed job to succeed

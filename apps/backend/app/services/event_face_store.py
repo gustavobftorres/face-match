@@ -4,6 +4,7 @@ from typing import Any
 from uuid import UUID
 
 import numpy as np
+from psycopg import errors
 
 from app.core.config import settings
 from app.db.pool import pooled_connection
@@ -24,6 +25,17 @@ def compute_confidence(distance: float, tolerance: float) -> float:
 
 def hash_grant_token(token: str) -> bytes:
     return hashlib.sha256(token.encode("utf-8")).digest()
+
+
+def record_event_counters(conn, statement: str, params: tuple[Any, ...]) -> None:
+    try:
+        with conn.transaction():
+            conn.execute(
+                "SELECT set_config('lock_timeout', %s, true)", (f"{settings.EVENT_COUNTER_LOCK_TIMEOUT_MS}ms",)
+            )
+            conn.execute(statement, params)
+    except errors.LockNotAvailable:
+        return
 
 
 class EventFaceStore:
@@ -89,7 +101,8 @@ class EventFaceStore:
                 if file_id is not None
             ]
             zero_inc = 1 if not results else 0
-            conn.execute(
+            record_event_counters(
+                conn,
                 """UPDATE events
                    SET search_count = search_count + 1,
                        zero_result_count = zero_result_count + %s
@@ -100,7 +113,8 @@ class EventFaceStore:
 
     def record_event_download(self, tenant_id: UUID, event_id: UUID) -> None:
         with tenant_session(settings.DATABASE_URL, tenant_id) as conn:
-            conn.execute(
+            record_event_counters(
+                conn,
                 "UPDATE events SET download_count = download_count + 1 WHERE id = %s AND status = 'published'",
                 (event_id,),
             )

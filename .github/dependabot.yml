@@ -50,3 +50,15 @@ updates:
     ignore:
       - dependency-name: python
         update-types: [version-update:semver-major, version-update:semver-minor]
+
+  - package-ecosystem: terraform
+    directories:
+      - /infra/terraform/bootstrap
+      - /infra/terraform/envs/production
+      - /infra/terraform/modules/*
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      terraform-minor-and-patch:
+        update-types: [minor, patch]

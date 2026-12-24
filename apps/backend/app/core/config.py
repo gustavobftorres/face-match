@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -28,9 +28,11 @@ class Settings(BaseSettings):
     DB_POOL_TIMEOUT: float = 10.0
     DB_POOL_MAX_IDLE: float = 300.0
     DB_POOL_MAX_LIFETIME: float = 1800.0
+    EVENT_COUNTER_LOCK_TIMEOUT_MS: int = 200
     APP_BASE_DOMAIN: str = "localhost"
     HUB_HOSTS: list[str] = ["localhost", "127.0.0.1"]
     SESSION_COOKIE_SECURE: bool = True
+    ORIGIN_VERIFY_SECRETS: list[str] = []
     THUMBNAIL_CACHE_DIR: str = str(BACKEND_ROOT / ".cache" / "thumbnails")
     LOCAL_STORAGE_DIR: str = str(BACKEND_ROOT / ".cache" / "media")
     STORAGE_BACKEND: str = "local"
@@ -60,6 +62,13 @@ class Settings(BaseSettings):
         case_sensitive=True,
         extra="ignore",
     )
+
+    @field_validator("ORIGIN_VERIFY_SECRETS")
+    @classmethod
+    def origin_secrets_are_strong(cls, secrets: list[str]) -> list[str]:
+        if any(len(secret) < 32 or not secret.isascii() for secret in secrets):
+            raise ValueError("each ORIGIN_VERIFY_SECRETS entry must be at least 32 ASCII characters")
+        return secrets
 
     def is_hub_host(self, hostname: str) -> bool:
         normalized = hostname.strip().lower().split(":", 1)[0]

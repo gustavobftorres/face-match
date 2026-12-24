@@ -10,8 +10,12 @@ SETUPTOOLS_BUILD_PIN_IDS=(
   GHSA-xmj3-9gf7-h52w
 )
 
+PILLOW_IMAGEMATH_UNFIXED_IDS=(
+  CVE-2026-137940
+)
+
 ignore_args=()
-for vuln in "${SETUPTOOLS_BUILD_PIN_IDS[@]}"; do
+for vuln in "${SETUPTOOLS_BUILD_PIN_IDS[@]}" "${PILLOW_IMAGEMATH_UNFIXED_IDS[@]}"; do
   ignore_args+=(--ignore-vuln "$vuln")
 done
 

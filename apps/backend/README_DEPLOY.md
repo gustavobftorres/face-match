@@ -1,5 +1,7 @@
 # Piloto da Siqui no Cloud Run
 
+Este piloto (ADR-012) é a implantação viva até o cutover. O caminho novo, na AWS (ADR-015), está na seção "Implantação na AWS" ao final deste arquivo.
+
 O serviço web entrega o site compilado, a busca por selfie e os downloads pela mesma origem HTTPS. A máquina do operador processa as importações com Redis, um worker e um Beat. O PostgreSQL com pgvector guarda a galeria publicada e o trabalho pendente. A API consulta o banco e o Drive mesmo com o worker desligado.
 
 ## Preparar a imagem
@@ -62,3 +64,46 @@ Use apenas um Beat. Durante as importações ele consulta o banco a cada cinco s
 ## Aceite antes de enviar o link
 
 Com o worker desligado, acesse o link direto /eventos/<slug> pelo celular, envie uma selfie autorizada, confira a primeira miniatura e baixe o original. Teste o primeiro acesso após inatividade. Verifique o login e uma mutação no painel, o 404 dos endpoints antigos e a negativa de acesso a imagens de outro evento. Reinicie a instância e repita a busca. Ligue o worker, importe pelo painel e confira as contagens. Registre latência, memória e bytes de saída. Verifique a restauração do backup do banco antes da divulgação.
+
+## Implantação na AWS
+
+A implantação multi-tenant na AWS (ADR-015) usa uma distribuição CloudFront na frente de um bucket S3 com o frontend e de uma instância EC2 que roda API, worker com Beat e Redis em Docker Compose, com o banco em um RDS privado. A infraestrutura é Terraform em `infra/terraform`; a sequência do operador está em `infra/terraform/README.md` e os scripts de deploy em `infra/deploy/README.md`. Diferenças em relação ao piloto:
+
+- A imagem é o alvo `api` do Dockerfile, sem o frontend embutido. `FRONTEND_DIST` fica vazio e `VITE_STANDALONE_CLIENT` não é usado: o Hub e os subdomínios de clientes funcionam.
+- O worker e o único Beat rodam na própria instância, não na máquina do operador.
+- A configuração vem do SSM Parameter Store e é renderizada a cada deploy em um arquivo legível só por root. `DATABASE_URL` é a do papel `app_runtime`; a URL do dono nunca chega à instância.
+- `ORIGIN_VERIFY_SECRETS` liga o `OriginGate`: a API só atende requisições que trazem o segredo enviado pela distribuição, e só para elas aplica `X-Forwarded-Proto: https`. O tenant continua vindo do `Host` exato.
+
+### Publicar
+
+Em operação normal ninguém roda estes comandos: cada merge em `main` publica o que mudou, pelo workflow descrito em `infra/deploy/README.md` ("Deploy contínuo"). À mão, com as credenciais do operador:
+
+```bash
+infra/deploy/deploy-backend.sh
+infra/deploy/deploy-frontend.sh --wait
+```
+
+O backend é construído para `linux/amd64`, publicado no ECR com o SHA do commit e colocado em execução por um documento SSM que aceita apenas essa tag. O rollout espera os healthchecks e volta para a tag anterior se falhar. Para voltar manualmente a uma versão publicada:
+
+```bash
+infra/deploy/deploy-backend.sh --roll-only --tag <sha>
+```
+
+### Migrações
+
+As migrações não fazem parte do deploy. Quando um commit traz migração, aplique-a antes de publicar, pelo túnel SSM, a partir de `apps/backend`:
+
+```bash
+../../infra/deploy/db-tunnel.sh
+```
+
+```bash
+../../infra/deploy/db-owner-run.sh -- venv/bin/python -m app.db.migrate
+../../infra/deploy/db-owner-run.sh -- venv/bin/python -m app.db.provision_context app_runtime
+```
+
+O primeiro preparo do banco (atributo `BYPASSRLS` do dono, criação de `app_runtime`) e a migração de dados do Neon estão em `infra/terraform/modules/database/README.md`.
+
+### Aceite
+
+Repita o aceite do piloto no endereço da distribuição: Hub, página de evento, busca por selfie, download, login e uma mutação no painel, importação pelo painel com o worker da instância e negativa de acesso a imagens de outro evento. Confirme também que uma chamada direta à instância, sem passar pela distribuição, não é atendida.

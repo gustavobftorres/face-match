@@ -10,11 +10,13 @@ Pydantic `Settings` class loaded from repository-root and backend `.env` / `.env
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` — OAuth and Google Identity credentials.
 - `DATABASE_URL` — runtime Postgres connection string (no `SUPERUSER`/`BYPASSRLS`/`CREATEROLE`, not the owner of the database, schema `public` or its tables, not a member of a privileged or `pg_*_all_data`/`pg_*_server_*` role). The API and worker refuse to start otherwise (`app.db.runtime_role`).
 - `DB_POOL_MIN_SIZE`, `DB_POOL_MAX_SIZE`, `DB_POOL_TIMEOUT`, `DB_POOL_MAX_IDLE`, `DB_POOL_MAX_LIFETIME` — per-process runtime connection pool sizing and timeouts (`app/db/pool.py`, defaults 1 / 10 / 10 s / 300 s / 1800 s).
+- `EVENT_COUNTER_LOCK_TIMEOUT_MS` — longest a public search or download waits for the event row lock to record its analytics counter before skipping it (`app/services/event_face_store.py`, default 200 ms).
 - `DATABASE_URL_UNPOOLED` — direct unpooled Postgres connection string for schema DDL and bulk migrations.
 - `DATABASE_ADMIN_URL` — optional owner/migration connection string for CLI provisioning scripts.
 - `APP_BASE_DOMAIN` — base domain used when deriving client subdomain links (e.g., `localhost` or `facematch.com`).
 - `HUB_HOSTS` — JSON list of root hostnames that serve the Face Match Business Hub (`is_hub_host(hostname)`).
 - `SESSION_COOKIE_SECURE` — enforces `__Host-` secure HTTPS cookies and HTTPS `Origin` in production (`true`); can be set to `false` for local HTTP `*.localhost` development.
+- `ORIGIN_VERIFY_SECRETS` — JSON list of shared secrets accepted in the `X-Origin-Verify` origin header (`app/api/origin_gate.py`). Empty (default) disables the check for local development; each entry must be at least 32 ASCII characters or the process refuses to start. Production receives it from SSM (ADR-015).
 - `API_V1_STR` — API path prefix.
 - `ALLOWED_ORIGINS` — CORS origin whitelist.
 - `THUMBNAIL_CACHE_DIR` — disk directory caching generated `thumb` and `preview` JPEG files.

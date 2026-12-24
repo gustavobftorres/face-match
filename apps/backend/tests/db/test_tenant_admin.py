@@ -1090,6 +1090,7 @@ def test_overlap_duplicate_delivery_and_gallery_switch(world, monkeypatch, tmp_p
     business_hub = world["client"]("localhost")
 
     def hub_album():
+        hub.invalidate_hub_cache()
         data = business_hub.get(f"{V1}/hub/clients").json()
         client = next(client for client in data["clients"] if client["id"] == str(old.tenant_id))
         return next(event for event in client["recent_events"] if event["id"] == str(old.event_id))

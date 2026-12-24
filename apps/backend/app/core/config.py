@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     DB_POOL_TIMEOUT: float = 10.0
     DB_POOL_MAX_IDLE: float = 300.0
     DB_POOL_MAX_LIFETIME: float = 1800.0
+    EVENT_COUNTER_LOCK_TIMEOUT_MS: int = 200
     APP_BASE_DOMAIN: str = "localhost"
     HUB_HOSTS: list[str] = ["localhost", "127.0.0.1"]
     SESSION_COOKIE_SECURE: bool = True

@@ -5,13 +5,15 @@ set -euo pipefail
 
 usage() {
   cat >&2 <<'TEXT'
-usage: deploy-backend.sh [--tag <git sha>] [--roll-only] [--timeout <seconds>]
+usage: deploy-backend.sh [--tag <git sha>] [--roll-only] [--registry-cache] [--timeout <seconds>]
 
 Builds apps/backend (target api, linux/amd64), pushes it to ECR tagged with the
 git SHA and rolls the instance to that tag through the deploy SSM document.
 
   --tag <git sha>     40-character commit to deploy (default: HEAD)
   --roll-only         skip the build; the tag must already exist in ECR (rollback)
+  --registry-cache    reuse and update the layer cache kept in the build cache
+                      repository (needs a docker-container buildx builder)
   --timeout <seconds> how long to wait for the instance (default: 1500)
 
 FACEMATCH_SOURCE_ROOT builds another checkout of this repository (a rollback to
@@ -23,6 +25,7 @@ TEXT
 
 tag=""
 roll_only=0
+registry_cache=0
 timeout_seconds=1500
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -33,6 +36,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --roll-only)
       roll_only=1
+      shift
+      ;;
+    --registry-cache)
+      registry_cache=1
       shift
       ;;
     --timeout)
@@ -104,6 +111,13 @@ else
   extra_build_args=()
   if [[ -n "${FACEMATCH_BUILDX_ARGS:-}" ]]; then
     read -r -a extra_build_args <<< "$FACEMATCH_BUILDX_ARGS"
+  fi
+  if [[ "$registry_cache" == 1 ]]; then
+    cache_ref="$(read_parameter deploy/ECR_CACHE_REPOSITORY_URL "apply the Terraform environment first"):api"
+    extra_build_args+=(
+      --cache-from "type=registry,ref=$cache_ref"
+      --cache-to "type=registry,ref=$cache_ref,mode=max,image-manifest=true,oci-mediatypes=true"
+    )
   fi
   echo "==> logging in to $registry"
   aws ecr get-login-password | docker login --username AWS --password-stdin "$registry" > /dev/null

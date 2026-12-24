@@ -42,6 +42,7 @@ variables {
   frontend_bucket_arn           = "arn:aws:s3:::facematch-production-frontend-123456789012"
   distribution_arn              = "arn:aws:cloudfront::123456789012:distribution/E2EXAMPLE"
   ecr_repository_arn            = "arn:aws:ecr:us-east-1:123456789012:repository/facematch-production-backend"
+  ecr_cache_repository_arn      = "arn:aws:ecr:us-east-1:123456789012:repository/facematch-production-backend-cache"
   instance_arn                  = "arn:aws:ec2:us-east-1:123456789012:instance/i-0123456789abcdef0"
   frontend_parameter_arn_prefix = "arn:aws:ssm:us-east-1:123456789012:parameter/facematch/production/frontend"
   database_parameter_arn_prefix = "arn:aws:ssm:us-east-1:123456789012:parameter/facematch/production/database"
@@ -106,6 +107,21 @@ run "deploy_role_runs_only_the_deploy_document" {
       for statement in jsondecode(aws_iam_role_policy.deploy.policy).Statement : statement if contains(flatten([statement.Action]), "ssm:GetDocument")
     ]).Resource == "arn:aws:ssm:us-east-1:123456789012:document/facematch-production-deploy-backend"
     error_message = "The deploy role reads only its own deploy document, to detect instance files that were not applied."
+  }
+
+  assert {
+    condition = toset(one([
+      for statement in jsondecode(aws_iam_role_policy.deploy.policy).Statement : statement if statement.Sid == "PushBackendImage"
+      ]).Resource) == toset([
+      "arn:aws:ecr:us-east-1:123456789012:repository/facematch-production-backend",
+      "arn:aws:ecr:us-east-1:123456789012:repository/facematch-production-backend-cache",
+    ])
+    error_message = "The deploy role pushes only to the image repository and to its own build cache repository."
+  }
+
+  assert {
+    condition     = !strcontains(aws_iam_role_policy.migrate.policy, "ecr:") && !strcontains(aws_iam_role_policy.terraform_plan.policy, "ecr:PutImage")
+    error_message = "Only the deploy and apply roles can write to the build cache."
   }
 
   assert {

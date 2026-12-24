@@ -115,11 +115,11 @@ fi
 [[ -f "$dist/index.html" && -d "$dist/assets" ]] || fail "$dist does not hold index.html and assets"
 
 echo "==> uploading hashed assets to s3://$bucket/assets"
-aws s3 sync "$dist/assets" "s3://$bucket/assets" --only-show-errors \
+aws s3 sync "$dist/assets" "s3://$bucket/assets" --only-show-errors --no-follow-symlinks \
   --cache-control "public,max-age=31536000,immutable"
 
 echo "==> uploading the remaining static files"
-aws s3 sync "$dist" "s3://$bucket" --only-show-errors --delete \
+aws s3 sync "$dist" "s3://$bucket" --only-show-errors --no-follow-symlinks --delete \
   --exclude "assets/*" --exclude "index.html" --exclude "*.md" \
   --cache-control "public,max-age=3600"
 

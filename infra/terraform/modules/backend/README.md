@@ -8,8 +8,8 @@ Instância única que vai rodar API, worker Celery, Beat e Redis em Docker Compo
 - `instance.tf`: instância Amazon Linux 2023 x86_64, raiz gp3 cifrada, IMDSv2 obrigatório, modo de créditos de CPU, Elastic IP e associação.
 - `user_data.sh.tftpl`: instala Docker e o helper de credenciais do ECR, baixa o plugin Compose fixado por versão e confere o SHA-256 publicado, limita os logs do Docker, cria o swap e os diretórios `/opt/facematch` e `/opt/facematch/data/{thumbnails,media}` (dono `1000:1000`, o usuário da imagem).
 - `iam.tf`: papel e perfil da instância com `AmazonSSMManagedInstanceCore`, pull do repositório ECR e leitura do próprio caminho de parâmetros. O papel não tem nenhuma permissão de Secrets Manager nem de RDS: a senha mestre do banco fica fora do alcance da instância. O ARN do repositório é montado a partir do nome para que a política seja conhecida já no plano. A política gerenciada `AmazonSSMManagedInstanceCore` já concede `ssm:GetParameter` e `ssm:GetParameters` em qualquer parâmetro da conta na região; a política própria acrescenta apenas `GetParametersByPath` no caminho do backend e não isola a instância de outros parâmetros. Não guarde na mesma conta e região parâmetros que a instância não possa ler, em especial `DATABASE_ADMIN_URL`.
-- `ecr.tf`: repositório com tags imutáveis, scan no push e ciclo de vida que mantém as últimas imagens.
-- `parameters.tf`: parâmetros String gerenciados, placeholders SecureString, os segredos de origem (`random_password`) com o parâmetro `ORIGIN_VERIFY_SECRETS` e as coordenadas de deploy (`deploy/INSTANCE_ID`, `deploy/ECR_REPOSITORY_URL`, `deploy/DOCUMENT_NAME`).
+- `ecr.tf`: repositório das imagens, com tags imutáveis, scan no push e ciclo de vida que mantém as últimas imagens; e o repositório `<prefixo>-backend-cache`, com tags mutáveis, só para o cache de camadas do build de produção. Manifestos de cache substituídos expiram em um dia. A instância só lê o primeiro.
+- `parameters.tf`: parâmetros String gerenciados, placeholders SecureString, os segredos de origem (`random_password`) com o parâmetro `ORIGIN_VERIFY_SECRETS` e as coordenadas de deploy (`deploy/INSTANCE_ID`, `deploy/ECR_REPOSITORY_URL`, `deploy/ECR_CACHE_REPOSITORY_URL`, `deploy/DOCUMENT_NAME`).
 - `deploy.tf`: documento SSM `<prefixo>-deploy-backend`. Aceita só `ImageTag` (`^[0-9a-f]{40}$`), regrava em `/opt/facematch` o Compose, o script e o `stack.env`, um comando por linha para que qualquer falha interrompa o documento, e executa o script com a tag.
 - `instance/`: `compose.yaml` e `remote-deploy.sh`, os arquivos embutidos no documento.
 - `variables.tf`, `outputs.tf`, `versions.tf`, `tests/`.
@@ -55,7 +55,7 @@ Semântica do `value_wo`, conforme o código do provider: o valor só é enviado
 
 ## Saídas
 
-`instance_id`, `instance_arn`, `instance_role_arn`, `security_group_id`, `vpc_id`, `availability_zone` (os três consumidos pelo módulo `database`; a zona vem de `data.aws_subnet` da subnet escolhida, conhecida no plano, e não do recurso da instância), `public_ip`, `origin_domain_name`, `api_origin_port`, `ecr_repository_url`, `ecr_repository_arn`, `secret_parameter_names`, `deploy_document_name`, `deploy_document_arn`, `deploy_parameter_path`, `origin_verify_secret` (sensível), `parameter_path`, `parameter_arn_prefix`, `app_directory`, `host_data_directory`.
+`instance_id`, `instance_arn`, `instance_role_arn`, `security_group_id`, `vpc_id`, `availability_zone` (os três consumidos pelo módulo `database`; a zona vem de `data.aws_subnet` da subnet escolhida, conhecida no plano, e não do recurso da instância), `public_ip`, `origin_domain_name`, `api_origin_port`, `ecr_repository_url`, `ecr_repository_arn`, `ecr_cache_repository_arn`, `secret_parameter_names`, `deploy_document_name`, `deploy_document_arn`, `deploy_parameter_path`, `origin_verify_secret` (sensível), `parameter_path`, `parameter_arn_prefix`, `app_directory`, `host_data_directory`.
 
 ## Operação
 

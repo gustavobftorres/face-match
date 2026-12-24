@@ -55,9 +55,10 @@ resource "aws_ssm_parameter" "origin_verify" {
 
 resource "aws_ssm_parameter" "deploy" {
   for_each = {
-    INSTANCE_ID        = aws_instance.backend.id
-    ECR_REPOSITORY_URL = aws_ecr_repository.backend.repository_url
-    DOCUMENT_NAME      = aws_ssm_document.deploy.name
+    INSTANCE_ID              = aws_instance.backend.id
+    ECR_REPOSITORY_URL       = aws_ecr_repository.backend.repository_url
+    ECR_CACHE_REPOSITORY_URL = local.ecr_cache_repository_url
+    DOCUMENT_NAME            = aws_ssm_document.deploy.name
   }
 
   name  = "${var.deploy_parameter_path}/${each.key}"

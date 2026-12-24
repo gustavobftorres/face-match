@@ -10,7 +10,7 @@ Papéis IAM assumidos pelo GitHub Actions com OIDC, sem chaves de longa duraçã
 
 | Papel | Quem assume (`sub`) | Permissões |
 |---|---|---|
-| `<prefixo>-github-deploy` | `ref:refs/heads/main` ou `environment:production` | Sincronizar o bucket do frontend; criar e consultar invalidações nesta distribuição; push neste repositório ECR; `ssm:SendCommand` somente com o documento `<prefixo>-deploy-backend` nesta instância, leitura desse documento (`ssm:GetDocument`, para o script de deploy detectar arquivos de instância não aplicados) e leitura do resultado; leitura dos parâmetros `frontend/*` e `deploy/*`. |
+| `<prefixo>-github-deploy` | `ref:refs/heads/main` ou `environment:production` | Sincronizar o bucket do frontend; criar e consultar invalidações nesta distribuição; push no repositório ECR das imagens e no repositório do cache de build; `ssm:SendCommand` somente com o documento `<prefixo>-deploy-backend` nesta instância, leitura desse documento (`ssm:GetDocument`, para o script de deploy detectar arquivos de instância não aplicados) e leitura do resultado; leitura dos parâmetros `frontend/*` e `deploy/*`. |
 | `<prefixo>-github-terraform-plan` | somente `environment:production` | Leitura do estado, escrita só do arquivo de lock, e ações de leitura dos serviços usados. |
 | `<prefixo>-github-terraform-apply` | somente `environment:production` | Escrita do estado e gestão dos recursos do projeto, inclusive o RDS e o ciclo de vida do segredo mestre (sem ler o valor). |
 | `<prefixo>-github-migrate` | somente `environment:production` | `ssm:StartSession` nesta instância com o documento `AWS-StartPortForwardingSessionToRemoteHost`; retomar e encerrar apenas as próprias sessões; leitura dos parâmetros de conexão do banco. Com `allow_ci_master_secret_read = true`, também `GetSecretValue` no segredo mestre deste banco. |
@@ -42,7 +42,7 @@ O primeiro `terraform apply` é feito pelo operador com credenciais próprias, p
 
 ## Entradas
 
-`name_prefix`, `github_subject_prefix`, `github_environment` (`production`), `deploy_branch` (`main`), `frontend_bucket_arn`, `distribution_arn`, `ecr_repository_arn`, `instance_arn`, `frontend_parameter_arn_prefix`, `deploy_parameter_arn_prefix`, `deploy_document_arn`, `database_parameter_arn_prefix`, `parameter_root_arn_prefix`, `master_user_secret_arn`, `allow_ci_master_secret_read` (`false`), `state_bucket_name`, `state_key`.
+`name_prefix`, `github_subject_prefix`, `github_environment` (`production`), `deploy_branch` (`main`), `frontend_bucket_arn`, `distribution_arn`, `ecr_repository_arn`, `ecr_cache_repository_arn`, `instance_arn`, `frontend_parameter_arn_prefix`, `deploy_parameter_arn_prefix`, `deploy_document_arn`, `database_parameter_arn_prefix`, `parameter_root_arn_prefix`, `master_user_secret_arn`, `allow_ci_master_secret_read` (`false`), `state_bucket_name`, `state_key`.
 
 ## Saídas
 

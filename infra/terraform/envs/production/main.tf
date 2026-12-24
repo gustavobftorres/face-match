@@ -88,6 +88,7 @@ module "ci_roles" {
   frontend_bucket_arn           = module.edge.frontend_bucket_arn
   distribution_arn              = module.edge.distribution_arn
   ecr_repository_arn            = module.backend.ecr_repository_arn
+  ecr_cache_repository_arn      = module.backend.ecr_cache_repository_arn
   instance_arn                  = module.backend.instance_arn
   frontend_parameter_arn_prefix = "${local.parameter_root_arn_prefix}/frontend"
   database_parameter_arn_prefix = "${local.parameter_root_arn_prefix}/database"

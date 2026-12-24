@@ -42,6 +42,12 @@ output "ecr_repository_arn" {
   value = aws_ecr_repository.backend.arn
 }
 
+output "ecr_cache_repository_arn" {
+  value = local.ecr_cache_repository_arn
+
+  depends_on = [aws_ecr_repository.build_cache]
+}
+
 output "parameter_path" {
   value = var.parameter_path
 }

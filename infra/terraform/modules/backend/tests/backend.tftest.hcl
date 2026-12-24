@@ -15,7 +15,8 @@ mock_provider "aws" {
 
   mock_data "aws_partition" {
     defaults = {
-      partition = "aws"
+      partition  = "aws"
+      dns_suffix = "amazonaws.com"
     }
   }
 
@@ -209,13 +210,32 @@ run "origin_secrets_and_deploy_parameters" {
   }
 
   assert {
-    condition     = toset(keys(aws_ssm_parameter.deploy)) == toset(["INSTANCE_ID", "ECR_REPOSITORY_URL", "DOCUMENT_NAME"]) && alltrue([for parameter in aws_ssm_parameter.deploy : parameter.type == "String" && startswith(parameter.name, "/facematch/production/deploy/")])
+    condition     = toset(keys(aws_ssm_parameter.deploy)) == toset(["INSTANCE_ID", "ECR_REPOSITORY_URL", "ECR_CACHE_REPOSITORY_URL", "DOCUMENT_NAME"]) && alltrue([for parameter in aws_ssm_parameter.deploy : parameter.type == "String" && startswith(parameter.name, "/facematch/production/deploy/")])
     error_message = "Deploy coordinates are published as plain parameters under the deploy path."
   }
 
   assert {
     condition     = !contains(keys(aws_ssm_parameter.managed), "REDIS_URL") && !contains(keys(aws_ssm_parameter.managed), "ORIGIN_VERIFY_SECRETS")
     error_message = "REDIS_URL belongs to Compose and the origin secrets are not plain parameters."
+  }
+}
+
+run "build_cache_repository" {
+  command = plan
+
+  assert {
+    condition     = aws_ecr_repository.build_cache.name == "facematch-production-backend-cache" && aws_ecr_repository.build_cache.image_tag_mutability == "MUTABLE" && aws_ecr_repository.backend.image_tag_mutability == "IMMUTABLE"
+    error_message = "Build cache lives in its own mutable repository; released images stay immutable."
+  }
+
+  assert {
+    condition     = jsondecode(aws_ecr_lifecycle_policy.build_cache.policy).rules[0].selection.tagStatus == "untagged" && jsondecode(aws_ecr_lifecycle_policy.build_cache.policy).rules[0].selection.countNumber == 1
+    error_message = "Replaced cache manifests expire after one day."
+  }
+
+  assert {
+    condition     = aws_ssm_parameter.deploy["ECR_CACHE_REPOSITORY_URL"].value == "123456789012.dkr.ecr.us-east-1.amazonaws.com/facematch-production-backend-cache" && output.ecr_cache_repository_arn == "arn:aws:ecr:us-east-1:123456789012:repository/facematch-production-backend-cache"
+    error_message = "The cache repository coordinates are published for the deploy script and the deploy role."
   }
 }
 

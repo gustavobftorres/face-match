@@ -73,8 +73,11 @@ jobs:
           fi
           infra/deploy/github-gate.sh protected
           mode="${REQUESTED_COMPONENTS:-auto}"
+          tooling="$WORKFLOW_SHA"
           if [ -n "$REQUESTED_SHA" ]; then
             sha="$REQUESTED_SHA"
+            tooling=""
+            infra/deploy/github-gate.sh require-green "$sha"
             if [ "$mode" = "auto" ]; then
               mode=both
             fi
@@ -100,7 +103,7 @@ jobs:
           fi
           backend_base="$(infra/deploy/github-deployment.sh last "$BACKEND_MARKER")"
           frontend_base="$(infra/deploy/github-deployment.sh last "$FRONTEND_MARKER")"
-          plan="$(infra/deploy/plan-release.sh --target "$sha" --mode "$mode" \
+          plan="$(infra/deploy/plan-release.sh --target "$sha" --mode "$mode" --tooling "$tooling" \
             --backend-base "$backend_base" --frontend-base "$frontend_base")"
           echo "$plan"
           {
@@ -244,30 +247,9 @@ jobs:
           role-session-name: github-deploy-${{ github.run_id }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.plan.outputs.backend == 'true'
-      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        id: runtime
-        if: steps.plan.outputs.backend == 'true'
-        with:
-          script: |
-            for (const name of ['ACTIONS_RUNTIME_TOKEN', 'ACTIONS_RESULTS_URL', 'ACTIONS_CACHE_URL', 'ACTIONS_CACHE_SERVICE_V2']) {
-              const value = process.env[name] || ''
-              if (name === 'ACTIONS_RUNTIME_TOKEN' && value) {
-                core.setSecret(value)
-              }
-              core.setOutput(name, value)
-            }
       - name: Deploy the backend
         if: steps.plan.outputs.backend == 'true'
-        env:
-          ACTIONS_RUNTIME_TOKEN: ${{ steps.runtime.outputs.ACTIONS_RUNTIME_TOKEN }}
-          ACTIONS_RESULTS_URL: ${{ steps.runtime.outputs.ACTIONS_RESULTS_URL }}
-          ACTIONS_CACHE_URL: ${{ steps.runtime.outputs.ACTIONS_CACHE_URL }}
-          ACTIONS_CACHE_SERVICE_V2: ${{ steps.runtime.outputs.ACTIONS_CACHE_SERVICE_V2 }}
-          FACEMATCH_BUILDX_ARGS: >-
-            --cache-from type=gha,scope=backend-image
-            --cache-from type=gha,scope=backend-api
-            --cache-to type=gha,mode=max,scope=backend-api
-        run: infra/deploy/deploy-backend.sh --tag "$RELEASE_SHA"
+        run: infra/deploy/deploy-backend.sh --tag "$RELEASE_SHA" --registry-cache
       - name: Record the backend deployment
         if: steps.plan.outputs.backend == 'true'
         env:

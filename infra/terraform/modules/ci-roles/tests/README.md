@@ -13,3 +13,4 @@ cd infra/terraform/modules/ci-roles && terraform init -backend=false && terrafor
 ```
 
 O `.terraform.lock.hcl` gerado dentro do módulo é ignorado pelo git.
+- que o papel de deploy só publica no repositório das imagens e no do cache de build, e que os papéis de plan e migrate não escrevem em nenhum dos dois.

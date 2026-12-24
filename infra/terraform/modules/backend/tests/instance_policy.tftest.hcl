@@ -108,6 +108,11 @@ run "instance_identity" {
   }
 
   assert {
+    condition     = !strcontains(aws_iam_role_policy.instance.policy, "backend-cache")
+    error_message = "The instance has no access to the build cache repository."
+  }
+
+  assert {
     condition     = jsondecode(aws_iam_role.instance.assume_role_policy).Statement[0].Principal.Service == "ec2.amazonaws.com"
     error_message = "Only EC2 may assume the instance role."
   }

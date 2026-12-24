@@ -95,7 +95,7 @@ data "aws_iam_policy_document" "deploy" {
       "ecr:PutImage",
       "ecr:UploadLayerPart",
     ]
-    resources = [var.ecr_repository_arn]
+    resources = [var.ecr_repository_arn, var.ecr_cache_repository_arn]
   }
 
   statement {
@@ -283,6 +283,7 @@ data "aws_iam_policy_document" "terraform_apply" {
       var.frontend_bucket_arn,
       "${var.frontend_bucket_arn}/*",
       var.ecr_repository_arn,
+      var.ecr_cache_repository_arn,
     ]
   }
 

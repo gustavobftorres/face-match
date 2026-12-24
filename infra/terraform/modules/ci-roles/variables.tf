@@ -33,6 +33,10 @@ variable "ecr_repository_arn" {
   type = string
 }
 
+variable "ecr_cache_repository_arn" {
+  type = string
+}
+
 variable "instance_arn" {
   type = string
 }

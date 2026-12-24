@@ -11,7 +11,7 @@ O que roda dentro da instância (o arquivo Compose e o script de rollout) não f
 | `lib.sh` | os demais | Funções comuns: falha com mensagem, checagem de comandos, região, leitura de parâmetros SSM com erro claro quando o parâmetro ainda não existe. |
 | `deploy-backend.sh` | operador, CI (papel deploy) | Constrói `apps/backend` (alvo `api`, `linux/amd64`), publica no ECR com o SHA do commit como tag e aciona o documento SSM de deploy na instância. Espera o resultado e imprime a saída remota. |
 | `deploy-frontend.sh` | operador, CI (papel deploy) | Lê os `VITE_*` do SSM, roda `npm ci` e `npm run build`, envia ao bucket e invalida o CloudFront. O CI usa as fases separadas: `--print-env` só imprime as variáveis de build e `--publish <dist>` publica um diretório já construído, sem executar `npm`. |
-| `github-gate.sh` | CI (`deploy.yml`) | Condições para publicar sem aprovação: `protected` exige o ruleset de `main`, `wait-ci` espera o CI do commit, `latest-green` acha o commit mais novo de `main` com CI verde. |
+| `github-gate.sh` | CI (`deploy.yml`) | Condições para publicar sem aprovação: `protected` exige em `main` um pull request com ao menos uma aprovação, o check `CI Pipeline` e o bloqueio de force-push; `wait-ci` espera o CI do commit; `require-green` exige que o CI do commit já tenha terminado com sucesso; `latest-green` acha o commit mais novo de `main` com CI verde. Um erro da API do GitHub é repetido até quatro vezes e depois é fatal, nunca tratado como "não está verde". |
 | `plan-release.sh` | CI (`deploy.yml`) | Decide quais componentes um commit precisa publicar, comparando com o último commit publicado de cada um. Só aceita commits que pertencem a `main`. |
 | `github-deployment.sh` | CI (`deploy.yml`) | Lê e grava o último commit publicado de cada componente como um deployment do GitHub (`production-backend`, `production-frontend`). |
 | `db-tunnel.sh` | operador | Abre o túnel SSM até o RDS em `127.0.0.1:15432`. |
@@ -23,7 +23,7 @@ O que roda dentro da instância (o arquivo Compose e o script de rollout) não f
 |---|---|---|
 | `AWS_REGION` | região do perfil do AWS CLI | Região do ambiente Terraform. |
 | `FACEMATCH_PARAMETER_ROOT` | `/facematch/production` | Raiz dos parâmetros (`/<project>/<environment>`). |
-| `FACEMATCH_BUILDX_ARGS` | vazio | Argumentos extras do `docker buildx build`, por exemplo cache do GitHub Actions. |
+| `FACEMATCH_BUILDX_ARGS` | vazio | Argumentos extras do `docker buildx build`. O pipeline não usa; o cache de camadas vem de `--registry-cache`. |
 | `FACEMATCH_SOURCE_ROOT` | o próprio repositório | Outro checkout do repositório a construir (rollback para um commit antigo). Os scripts e os arquivos de instância comparados com o documento continuam sendo os deste checkout. |
 | `FACEMATCH_ASSET_RETENTION_DAYS` | `30` | Dias que arquivos com hash de builds anteriores permanecem no bucket. |
 | `FACEMATCH_DB_LOCAL_PORT` | `15432` | Porta local do túnel. |
@@ -33,6 +33,7 @@ Parâmetros lidos, todos criados pelo Terraform:
 | Parâmetro | Criado por | Lido por |
 |---|---|---|
 | `deploy/ECR_REPOSITORY_URL`, `deploy/INSTANCE_ID`, `deploy/DOCUMENT_NAME` | módulo `backend` | `deploy-backend.sh`, `db-tunnel.sh` |
+| `deploy/ECR_CACHE_REPOSITORY_URL` | módulo `backend` | `deploy-backend.sh --registry-cache` |
 | `deploy/FRONTEND_BUCKET`, `deploy/DISTRIBUTION_ID`, `deploy/SITE_URL` | módulo `edge` | `deploy-frontend.sh` |
 | `frontend/VITE_*` | módulo `edge` | `deploy-frontend.sh` |
 | `database/HOST`, `database/PORT`, `database/NAME`, `database/IDENTIFIER` | módulo `database` | `db-tunnel.sh`, `db-owner-run.sh` |
@@ -145,7 +146,7 @@ Jobs do `deploy.yml`:
 | `Build frontend` | nenhuma (`contents: read`) | `npm ci` e `vite build` do commit alvo. É o único job que executa código de build do repositório e não tem AWS, `id-token`, escrita de deployments nem o token de runtime do Actions. Entrega `dist` como artefato. |
 | `Deploy to production` | `id-token`, escrita de deployments; papel de deploy | Somente os scripts de `infra/deploy` de `main`. Segura o grupo `production-deploy`, refaz o plano, publica o backend, depois o frontend, e grava os deployments. |
 
-A construção da imagem do backend acontece dentro do BuildKit, no job de deploy. O `docker buildx build` do script não passa `--secret`, `--ssh` nem `--build-arg`, e o Dockerfile não declara montagens de segredo, então os passos `RUN` não enxergam o ambiente do runner, as credenciais da AWS nem o token do GitHub. O token de runtime do Actions, necessário para o cache de camadas, é exposto apenas no ambiente do passo `Deploy the backend`, não no restante do job. O cache é isolado por ref: um pull request não grava no cache que `main` lê.
+A construção da imagem do backend acontece dentro do BuildKit, no job de deploy. O `docker buildx build` do script não passa `--secret`, `--ssh` nem `--build-arg`, e o Dockerfile não declara montagens de segredo, então os passos `RUN` não enxergam o ambiente do runner, as credenciais da AWS nem o token do GitHub. O build de produção não lê nem grava o cache compartilhado do GitHub Actions (`type=gha`), que outros workflows do repositório também escrevem, e por isso o job não recebe o token de runtime do Actions. O cache de camadas fica em um repositório ECR separado, `<prefixo>-backend-cache` (tag `api`, tags mutáveis, manifestos substituídos expiram em um dia), em que só o papel de deploy grava; a instância não tem acesso a ele. `deploy-backend.sh --registry-cache` liga esse cache e exige um builder `docker-container`, que o workflow cria; o operador pode omitir a opção.
 
 Todas as actions dos dois workflows novos e do job `Infra` do CI estão fixadas pelo SHA completo do commit, com a versão no fim da linha, formato que o Dependabot atualiza.
 
@@ -165,7 +166,7 @@ O plano é calculado duas vezes. A primeira, em `Plan release`, decide se o fron
 ### Mudanças em `infra/`
 
 - `infra/deploy/**` e documentação: nada é publicado.
-- Arquivos de instância (`modules/backend/instance/`, `deploy.tf`): contam como mudança do backend, e esse deploy espera o Terraform. `deploy-backend.sh` falha fechado enquanto o documento na AWS não carregar os arquivos do repositório; a execução vermelha nesse intervalo é esperada. Depois do `terraform apply`, rode o workflow `Deploy` manualmente com `components = auto` (ou deixe o `terraform.yml` chamá-lo, se estiver ligado). Ele publica o commit mais novo de `main` com CI verde, o que inclui commits posteriores que também ficaram esperando.
+- Arquivos de instância (`modules/backend/instance/`, `deploy.tf`): contam como mudança do backend, e esse deploy espera o Terraform. `deploy-backend.sh` falha fechado enquanto o documento na AWS não carregar os arquivos do repositório; a execução vermelha nesse intervalo é esperada. Depois do `terraform apply`, rode o workflow `Deploy` manualmente com `components = auto` (ou deixe o `terraform.yml` chamá-lo, se estiver ligado). Ele publica o commit mais novo de `main` com CI verde, o que inclui commits posteriores que também ficaram esperando. Se o commit a publicar não for o commit de onde o workflow roda (o caso do deploy chamado pelo `terraform.yml` e do disparo manual sem `sha`) e os arquivos de instância diferirem entre os dois, o plano falha em vez de parear a imagem nova com arquivos de instância antigos; rode o `Deploy` de novo a partir do `main` atual.
 - `stack.env` (limites de memória, portas, caminhos) não entra nessa conferência. Ele é gerado pelo Terraform a partir de variáveis que não estão no repositório (`terraform.tfvars`), então o script não tem como recalculá-lo; o documento sempre carrega o que o último apply calculou. Uma mudança só de variável chega à instância no primeiro deploy do backend depois do apply.
 - Parâmetros `VITE_*` alterados pelo Terraform (domínio, `google_client_id`) não disparam nada: depois do apply, rode `Deploy` com `components = frontend`.
 - Outras dependências entre aplicação e infraestrutura (um parâmetro novo do backend, por exemplo) não são detectáveis: mescle e aplique a infraestrutura antes do código que depende dela.
@@ -176,7 +177,7 @@ Actions → Deploy → Run workflow, sempre a partir de `main`:
 
 - `sha` vazio e `components = auto`: publica o que estiver pendente no commit mais novo de `main` com CI verde.
 - `sha` vazio e `backend`, `frontend` ou `both`: força o redeploy desse mesmo commit.
-- `sha` preenchido: publica aquele commit (rollback). O commit precisa pertencer a `main`; o resultado do CI dele não é conferido de novo. Os scripts e os arquivos de instância usados são os de `main`; só o código da aplicação vem do commit pedido. A imagem do backend é reaproveitada se ainda estiver no ECR (dez mais recentes) e reconstruída se não estiver.
+- `sha` preenchido: publica aquele commit (rollback). O commit precisa pertencer a `main` e o CI do push dele em `main` precisa ter terminado com sucesso (`github-gate.sh require-green`): um commit que ficou vermelho, ou cuja execução de CI o GitHub já não lista, não pode ser publicado à mão. Os scripts e os arquivos de instância usados são os de `main`; só o código da aplicação vem do commit pedido. A imagem do backend é reaproveitada se ainda estiver no ECR (dez mais recentes) e reconstruída se não estiver.
 
 Um rollback é temporário: o próximo push em `main` volta a publicar o que mudou desde o commit do rollback. Para manter a versão antiga, reverta o commit em `main`.
 

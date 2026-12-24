@@ -13,3 +13,5 @@ cd infra/terraform/modules/backend && terraform init -backend=false && terraform
 O `.terraform.lock.hcl` gerado dentro do módulo é ignorado pelo git.
 
 `origin_rotation.tftest.hcl` aplica o módulo com o provider AWS simulado e o provider random real, porque os segredos só são conhecidos depois do apply: confirma que a saída entregue ao CloudFront é a versão ativa, que o parâmetro da instância guarda todas as versões aceitas com a ativa primeiro e que uma versão retirada deixa de ser aceita.
+
+`backend.tftest.hcl` também confere o repositório do cache de build (mutável, com expiração de manifestos sem tag, publicado em `deploy/ECR_CACHE_REPOSITORY_URL`), e `instance_policy.tftest.hcl` confere que a política da instância não o menciona.

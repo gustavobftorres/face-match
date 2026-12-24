@@ -6,46 +6,54 @@ set -euo pipefail
 usage() {
   cat >&2 <<'TEXT'
 usage: deploy-frontend.sh [--skip-install] [--wait]
+       deploy-frontend.sh --print-env
+       deploy-frontend.sh --publish <dist directory> [--wait]
 
 Builds apps/frontend with the VITE_* parameters stored in SSM, uploads it to the
 frontend bucket and invalidates the CloudFront distribution.
 
-  --skip-install  reuse the existing node_modules instead of running npm ci
-  --wait          wait until the invalidation completes
+  --skip-install    reuse the existing node_modules instead of running npm ci
+  --wait            wait until the invalidation completes
+  --print-env       only print the build variables as NAME=value lines
+  --publish <dist>  skip the build and publish an already built directory
 
 FACEMATCH_ASSET_RETENTION_DAYS (default 30) is how long hashed files of earlier
-builds stay in the bucket.
+builds stay in the bucket. FACEMATCH_SOURCE_ROOT builds another checkout of this
+repository.
 TEXT
   exit 64
 }
 
 skip_install=0
 wait_for_invalidation=0
+print_env=0
+dist=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --skip-install) skip_install=1 ;;
     --wait) wait_for_invalidation=1 ;;
+    --print-env) print_env=1 ;;
+    --publish)
+      [[ $# -ge 2 ]] || usage
+      dist="$2"
+      shift
+      ;;
     *) usage ;;
   esac
   shift
 done
+[[ "$print_env" == 0 || -z "$dist" ]] || usage
 
 retention_days="${FACEMATCH_ASSET_RETENTION_DAYS:-30}"
 [[ "$retention_days" =~ ^[0-9]+$ ]] || fail "FACEMATCH_ASSET_RETENTION_DAYS must be a whole number of days"
 
-require_commands aws npm python3
+require_commands aws python3
 require_region
-root="$(repository_root)"
-frontend="$root/apps/frontend"
-dist="$frontend/dist"
 not_ready="created together with the CloudFront distribution, which does not exist yet"
 
-bucket="$(read_parameter deploy/FRONTEND_BUCKET "$not_ready")"
-distribution_id="$(read_parameter deploy/DISTRIBUTION_ID "$not_ready")"
-site_url="$(read_parameter deploy/SITE_URL "$not_ready")"
-
-build_environment="$(aws ssm get-parameters-by-path --path "$(parameter_root)/frontend" --recursive --output json |
-  python3 -c '
+read_build_environment() {
+  aws ssm get-parameters-by-path --path "$(parameter_root)/frontend" --recursive --output json |
+    python3 -c '
 import json
 import re
 import sys
@@ -56,30 +64,55 @@ for parameter in json.load(sys.stdin)["Parameters"]:
     value = parameter["Value"]
     if name in ("VITE_STANDALONE_CLIENT", "VITE_API_URL"):
         sys.exit(f"{name} must not be a frontend parameter in this deployment")
-    if re.fullmatch(r"VITE_[A-Z0-9_]+", name) and "\n" not in value:
-        values[name] = value
+    if not re.fullmatch(r"VITE_[A-Z0-9_]+", name):
+        continue
+    if not re.fullmatch(r"[\x20-\x7e]*", value):
+        sys.exit(f"{name} must be a single line of printable ASCII")
+    values[name] = value
 for required in ("VITE_HUB_HOSTS", "VITE_APP_BASE_DOMAIN"):
     if required not in values:
         sys.exit(f"missing {required}")
 for name in sorted(values):
     print(f"{name}={values[name]}")
-')" || fail "frontend build parameters are incomplete or invalid under $(parameter_root)/frontend ($not_ready)"
+'
+}
 
-build_variables=()
-while IFS= read -r line; do
-  [[ -n "$line" ]] && build_variables+=("$line")
-done <<< "$build_environment"
+if [[ "$print_env" == 1 ]]; then
+  read_build_environment ||
+    fail "frontend build parameters are incomplete or invalid under $(parameter_root)/frontend ($not_ready)"
+  exit 0
+fi
 
-echo "==> building the frontend for $site_url"
-(
-  cd "$frontend"
-  if [[ "$skip_install" == 0 ]]; then
-    npm ci
-  fi
-  rm -rf dist
-  env VITE_STANDALONE_CLIENT= VITE_API_URL= "${build_variables[@]}" npm run build
-)
-[[ -f "$dist/index.html" && -d "$dist/assets" ]] || fail "the build did not produce dist/index.html and dist/assets"
+bucket="$(read_parameter deploy/FRONTEND_BUCKET "$not_ready")"
+distribution_id="$(read_parameter deploy/DISTRIBUTION_ID "$not_ready")"
+site_url="$(read_parameter deploy/SITE_URL "$not_ready")"
+
+if [[ -n "$dist" ]]; then
+  [[ -d "$dist" ]] || fail "$dist is not a directory"
+  dist="$(cd "$dist" && pwd)"
+  echo "==> publishing the already built $dist"
+else
+  require_commands npm
+  frontend="$(source_root)/apps/frontend"
+  dist="$frontend/dist"
+  build_environment="$(read_build_environment)" ||
+    fail "frontend build parameters are incomplete or invalid under $(parameter_root)/frontend ($not_ready)"
+  build_variables=()
+  while IFS= read -r line; do
+    [[ -n "$line" ]] && build_variables+=("$line")
+  done <<< "$build_environment"
+
+  echo "==> building the frontend for $site_url"
+  (
+    cd "$frontend"
+    if [[ "$skip_install" == 0 ]]; then
+      npm ci
+    fi
+    rm -rf dist
+    env VITE_STANDALONE_CLIENT= VITE_API_URL= "${build_variables[@]}" npm run build
+  )
+fi
+[[ -f "$dist/index.html" && -d "$dist/assets" ]] || fail "$dist does not hold index.html and assets"
 
 echo "==> uploading hashed assets to s3://$bucket/assets"
 aws s3 sync "$dist/assets" "s3://$bucket/assets" --only-show-errors \

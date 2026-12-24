@@ -38,7 +38,7 @@ override_data {
 
 variables {
   name_prefix                   = "facematch-production"
-  github_repository             = "example-owner/example-repo"
+  github_subject_prefix         = "repo:example-owner@1001/example-repo@2002"
   frontend_bucket_arn           = "arn:aws:s3:::facematch-production-frontend-123456789012"
   distribution_arn              = "arn:aws:cloudfront::123456789012:distribution/E2EXAMPLE"
   ecr_repository_arn            = "arn:aws:ecr:us-east-1:123456789012:repository/facematch-production-backend"
@@ -57,28 +57,25 @@ run "trust_subjects" {
   command = plan
 
   assert {
-    condition = jsondecode(aws_iam_role.terraform_plan.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
-      "repo:example-owner/example-repo:ref:refs/heads/main",
-      "repo:example-owner/example-repo:environment:production",
-    ]
-    error_message = "The plan role is assumable only from main and the protected environment."
+    condition     = jsondecode(aws_iam_role.terraform_plan.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:example-owner@1001/example-repo@2002:environment:production"
+    error_message = "The plan role is assumable only from the protected environment."
   }
 
   assert {
     condition = jsondecode(aws_iam_role.deploy.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == [
-      "repo:example-owner/example-repo:ref:refs/heads/main",
-      "repo:example-owner/example-repo:environment:production",
+      "repo:example-owner@1001/example-repo@2002:ref:refs/heads/main",
+      "repo:example-owner@1001/example-repo@2002:environment:production",
     ]
     error_message = "The deploy role is assumable only from main and the protected environment."
   }
 
   assert {
-    condition     = jsondecode(aws_iam_role.terraform_apply.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:example-owner/example-repo:environment:production"
+    condition     = jsondecode(aws_iam_role.terraform_apply.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:example-owner@1001/example-repo@2002:environment:production"
     error_message = "The apply role is assumable only from the protected environment."
   }
 
   assert {
-    condition     = jsondecode(aws_iam_role.migrate.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:example-owner/example-repo:environment:production"
+    condition     = jsondecode(aws_iam_role.migrate.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:example-owner@1001/example-repo@2002:environment:production"
     error_message = "The migrate role is assumable only from the protected environment."
   }
 
@@ -102,6 +99,13 @@ run "deploy_role_runs_only_the_deploy_document" {
       "arn:aws:ec2:us-east-1:123456789012:instance/i-0123456789abcdef0",
     ]
     error_message = "SendCommand is limited to the fixed deploy document on the backend instance."
+  }
+
+  assert {
+    condition = one([
+      for statement in jsondecode(aws_iam_role_policy.deploy.policy).Statement : statement if contains(flatten([statement.Action]), "ssm:GetDocument")
+    ]).Resource == "arn:aws:ssm:us-east-1:123456789012:document/facematch-production-deploy-backend"
+    error_message = "The deploy role reads only its own deploy document, to detect instance files that were not applied."
   }
 
   assert {
@@ -176,12 +180,35 @@ run "migrate_role_with_secret_read" {
   }
 }
 
-run "rejects_malformed_repository" {
+run "classic_subject_prefix" {
   command = plan
 
   variables {
-    github_repository = "example-owner"
+    github_subject_prefix = "repo:example-owner/example-repo"
   }
 
-  expect_failures = [var.github_repository]
+  assert {
+    condition     = jsondecode(aws_iam_role.terraform_apply.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:example-owner/example-repo:environment:production"
+    error_message = "Repositories without immutable subjects keep the classic prefix."
+  }
+}
+
+run "rejects_malformed_subject_prefix" {
+  command = plan
+
+  variables {
+    github_subject_prefix = "example-owner/example-repo"
+  }
+
+  expect_failures = [var.github_subject_prefix]
+}
+
+run "rejects_wildcard_subject_prefix" {
+  command = plan
+
+  variables {
+    github_subject_prefix = "repo:example-owner/*"
+  }
+
+  expect_failures = [var.github_subject_prefix]
 }

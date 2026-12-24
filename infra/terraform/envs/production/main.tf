@@ -82,7 +82,7 @@ module "ci_roles" {
   source = "../../modules/ci-roles"
 
   name_prefix                   = local.name_prefix
-  github_repository             = var.github_repository
+  github_subject_prefix         = var.github_subject_prefix
   github_environment            = var.github_environment
   deploy_branch                 = var.deploy_branch
   frontend_bucket_arn           = module.edge.frontend_bucket_arn

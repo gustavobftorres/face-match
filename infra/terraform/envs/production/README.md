@@ -30,7 +30,8 @@ Raiz Terraform da produção. Compõe `modules/backend`, `modules/database`, `mo
 | `allow_ci_master_secret_read` | `false` | Permite ao papel migrate ler a senha mestre para rodar migrações no pipeline. |
 | `cpu_credits` | `standard` | Modo de créditos de CPU; `unlimited` cobra o excedente. |
 | `subnet_id` | `null` | Fixe após o primeiro apply para que trocar `instance_type` não mova a instância de subnet. |
-| `github_repository` | `gustavobftorres/face-match` | Repositório autorizado no OIDC. |
+| `github_repository` | `gustavobftorres/face-match` | Tag `Repository` dos recursos. |
+| `github_subject_prefix` | obrigatório | Prefixo dos sujeitos OIDC do repositório, lido de `gh api repos/<dono>/<repo>/actions/oidc/customization/sub --jq .sub_claim_prefix` (com os IDs imutáveis quando o GitHub os emite). |
 | `github_environment`, `deploy_branch` | `production`, `main` | Restrições de confiança. |
 | `google_client_id`, `google_redirect_uri` | `null` | Login Google e OAuth do Drive. |
 | `allowed_origins` | `[]` | CORS; vazio porque a origem é a mesma. |

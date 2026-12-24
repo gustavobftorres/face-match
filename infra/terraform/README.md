@@ -50,7 +50,7 @@ Use credenciais de administrador da conta AWS na máquina do operador. A região
    terraform init -backend-config="bucket=<state_bucket_name>" -backend-config="region=<aws_region>"
    ```
    Preencha `state_bucket_name` em `terraform.tfvars` com o mesmo valor. `terraform.tfvars` e `backend.hcl` são ignorados pelo git.
-3. Criar o ambiente `production` no GitHub antes do primeiro apply. Os papéis de apply, de migrate e de deploy confiam no `sub` `repo:<dono>/<repo>:environment:production`; sem o ambiente protegido, qualquer workflow do repositório que declare `environment: production` assumiria esses papéis assim que eles existissem. Exija revisores e restrinja os branches de deploy a `main`:
+3. Criar o ambiente `production` no GitHub antes do primeiro apply. Os papéis de plan, de apply, de migrate e de deploy confiam no `sub` `<github_subject_prefix>:environment:production` (o prefixo está no passo seguinte); sem o ambiente protegido, qualquer workflow do repositório que declare `environment: production` assumiria esses papéis assim que eles existissem. Exija revisores e restrinja os branches de deploy a `main`:
    ```bash
    REPO=<dono>/<repo>
    REVIEWER_ID=$(gh api user --jq .id)
@@ -65,6 +65,28 @@ Use credenciais de administrador da conta AWS na máquina do operador. A região
    gh api "repos/$REPO/environments/production" --jq '.protection_rules[].type'
    ```
    Pela interface: Settings → Environments → New environment → `production` → Required reviewers → Deployment branches and tags → Selected branches and tags → `main`. A última chamada deve listar `required_reviewers` e `branch_policy`. Revisores obrigatórios exigem repositório público ou um plano do GitHub que ofereça o recurso em repositórios privados; se a chamada recusar `reviewers`, não aplique os papéis de CI antes de resolver isso.
+   Antes do apply, grave em `terraform.tfvars` o prefixo dos sujeitos OIDC que o GitHub emite para este repositório. Ele não é mais `repo:<dono>/<repo>` em repositórios com sujeitos imutáveis, e com o prefixo errado nenhum papel é assumível:
+   ```bash
+   gh api "repos/$REPO/actions/oidc/customization/sub" --jq .sub_claim_prefix
+   ```
+   O resultado tem a forma `repo:<dono>@<id do dono>/<repo>@<id do repo>` e vai inteiro em `github_subject_prefix`. Os papéis confiam em `<prefixo>:environment:production` e, só o de deploy, também em `<prefixo>:ref:refs/heads/main`. O que está conferido: o prefixo vem da API do próprio repositório, e a documentação do GitHub mostra o formato imutável com o sufixo `:ref:refs/heads/<branch>`. O que é suposição: a documentação não traz um exemplo do sufixo `:environment:<nome>` no formato imutável; ele foi mantido igual ao formato clássico. Para ver o `sub` real, envie este workflow descartável em um branch `oidc-subject-check`, leia a saída e apague o branch (não o deixe em `main`):
+   ```yaml
+   name: OIDC subject
+   on:
+     push:
+       branches: [oidc-subject-check]
+   permissions:
+     id-token: write
+   jobs:
+     subject:
+       runs-on: ubuntu-latest
+       steps:
+         - run: |
+             curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+               "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" |
+               python3 -c 'import base64, json, sys; part = json.load(sys.stdin)["value"].split(".")[1]; print(json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))["sub"])'
+   ```
+   A saída esperada é `<prefixo>:ref:refs/heads/oidc-subject-check`. O sufixo de ambiente só aparece em um job com `environment: production`, que o ambiente só aceita a partir de `main`; se um papel recusar a troca do token depois do apply, o evento `AssumeRoleWithWebIdentity` no CloudTrail mostra o `sub` que o GitHub enviou.
 4. Conferir a conta e a zona antes do primeiro apply. Liste as zonas que oferecem a classe do banco e o tipo da instância, escolha uma subnet pública em uma zona presente nas duas listas e fixe-a em `subnet_id` desde o início; o banco é criado na zona dessa subnet:
    ```bash
    aws rds describe-orderable-db-instance-options --engine postgres --engine-version 16 \
@@ -146,7 +168,15 @@ Use credenciais de administrador da conta AWS na máquina do operador. A região
    ```
    Configure os name servers no registrador entre os dois comandos. Com uma zona já existente na conta use `create_hosted_zone = false` e um único `terraform apply`. `HUB_HOSTS`, `APP_BASE_DOMAIN`, `GOOGLE_REDIRECT_URI` e os parâmetros de build do frontend mudam junto; reinicie o backend e republique o frontend depois.
 
+## Pipeline
+
+O Terraform é aplicado pela máquina do operador, que é o caminho padrão e o descrito acima. O GitHub Actions cuida do resto: `ci.yml` valida `infra/**` em pull requests (`scripts/ci/infra-checks.sh`) e `deploy.yml` publica a aplicação a cada merge em `main`, depois de ligado. Existe também `terraform.yml`, que planeja e aplica no ambiente `production` com aprovação; ele fica inerte enquanto as variáveis dos papéis não existirem, e não é recomendado de início porque o repositório é público e o plano ficaria público. Pré-requisitos, variáveis, comandos e a ordem entre apply e deploy estão em `infra/deploy/README.md`, seção "Deploy contínuo".
+
+Depois de um apply que mude os arquivos de instância ou os parâmetros `VITE_*`, rode o workflow `Deploy` manualmente, como descrito lá.
+
 ## Verificação sem credenciais
+
+`scripts/ci/infra-checks.sh` roda tudo o que está abaixo, mais o shellcheck dos scripts, e é o que o job `Infra` do CI executa. Os comandos individuais:
 
 ```bash
 terraform fmt -check -recursive infra/terraform
@@ -175,7 +205,7 @@ Os testes usam `command = plan` e não chamam a AWS. A maioria usa `mock_provide
 - **Banco no RDS.** Instância única `db.t4g.micro`, single-AZ, criada na zona da subnet da instância EC2 (a zona vem da subnet, conhecida no plano, e mudanças posteriores são ignoradas, então substituir a instância EC2 com `-replace` nunca planeja a substituição do banco), sem endereço público e acessível apenas pelo security group do backend. Uma falha da zona ou da instância do banco derruba o serviço até a recuperação; os backups automáticos de sete dias e o snapshot final cobrem perda de dados, não disponibilidade. `deletion_protection` impede o `terraform destroy` até ser desligado em um apply anterior. As subnets padrão são públicas, mas o banco não recebe IP público. Com 1 GB de memória o banco aceita poucas dezenas de conexões: mantenha `DB_POOL_MAX_SIZE` baixo (por exemplo `4` por processo em `extra_backend_parameters`).
 - **Senha mestre.** `manage_master_user_password = true`: o RDS gera a senha, guarda no Secrets Manager e a rotaciona a cada sete dias. A alternativa sem custo, `password_wo`, também fica fora do estado, mas exigiria gerar, guardar e rotacionar a senha à mão e passá-la ao Terraform a cada troca. Os cerca de US$ 0,40 por mês compram rotação automática e um único lugar auditável (CloudTrail) de leitura. Como a senha muda, a URL do dono é sempre montada na hora a partir do segredo e nunca guardada.
 - **Migrações pelo pipeline.** O papel `github-migrate` só é assumível no ambiente `production` e abre o túnel, mas por padrão não lê o segredo mestre (`allow_ci_master_secret_read = false`), então as migrações são feitas pelo operador. Ligar a variável permite que um job aprovado rode migrações e, em troca, coloca o usuário mestre ao alcance de qualquer workflow aprovado nesse ambiente. Detalhes em `modules/ci-roles/README.md`.
-- **Segredos e estado.** Os placeholders usam `value_wo`, então o valor nunca entra no estado. O papel de plan ainda consegue ler os parâmetros do projeto, porque o provider consulta cada parâmetro ao atualizar o estado; por isso ele só é assumível a partir de `main` e do ambiente `production`, nunca de pull requests.
+- **Segredos e estado.** Os placeholders usam `value_wo`, então o valor nunca entra no estado. O papel de plan ainda consegue ler os parâmetros do projeto, porque o provider consulta cada parâmetro ao atualizar o estado; por isso ele só é assumível no ambiente protegido `production`, nunca de pull requests nem de um push em `main` sem aprovação.
 - **Parâmetros String não aceitam valor vazio.** `GOOGLE_CLIENT_ID` só é criado quando a variável `google_client_id` é informada.
 - **URI de redirecionamento do Google.** Há um único `GOOGLE_REDIRECT_URI`, derivado da origem do Hub. Sobrescreva com `google_redirect_uri` se o fluxo de Drive precisar de outro host.
 - **Cache do `index.html`.** O comportamento padrão usa `CachingOptimized`. O deploy precisa enviar `index.html` com `Cache-Control: no-cache` e criar uma invalidação.

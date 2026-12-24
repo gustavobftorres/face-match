@@ -16,6 +16,16 @@ repository_root() {
   cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd
 }
 
+source_root() {
+  local root="${FACEMATCH_SOURCE_ROOT:-}"
+  if [[ -z "$root" ]]; then
+    repository_root
+    return 0
+  fi
+  [[ -d "$root/apps/backend" && -d "$root/apps/frontend" ]] || fail "FACEMATCH_SOURCE_ROOT must be a checkout of this repository"
+  (cd "$root" && pwd)
+}
+
 parameter_root() {
   local root="${FACEMATCH_PARAMETER_ROOT:-/facematch/production}"
   [[ "$root" =~ ^/[A-Za-z0-9_./-]+[^/]$ ]] || fail "FACEMATCH_PARAMETER_ROOT must look like /project/environment"

@@ -1,0 +1,309 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_call:
+    inputs:
+      sha:
+        type: string
+        default: ""
+      components:
+        type: string
+        default: auto
+      latest:
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Commit of main to deploy (empty deploys the newest commit of main that passed CI)
+        type: string
+        default: ""
+      components:
+        description: auto deploys what changed since the last deploy; the others force a redeploy or a rollback
+        type: choice
+        default: auto
+        options: [auto, both, backend, frontend]
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+  BACKEND_MARKER: production-backend
+  FRONTEND_MARKER: production-frontend
+
+jobs:
+  prepare:
+    name: Plan release
+    if: vars.AWS_DEPLOY_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: read
+      deployments: read
+      id-token: write
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      mode: ${{ steps.plan.outputs.mode }}
+      backend: ${{ steps.plan.outputs.backend }}
+      frontend: ${{ steps.plan.outputs.frontend }}
+      frontend_env: ${{ steps.frontend-env.outputs.variables }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Decide what to deploy
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_SHA: ${{ inputs.sha }}
+          REQUESTED_COMPONENTS: ${{ inputs.components }}
+          REQUESTED_LATEST: ${{ inputs.latest }}
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_REF: ${{ github.ref }}
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: |
+          if [ "$WORKFLOW_REF" != "refs/heads/main" ]; then
+            echo "::error::Deploys run only from main, not from $WORKFLOW_REF"
+            exit 1
+          fi
+          infra/deploy/github-gate.sh protected
+          mode="${REQUESTED_COMPONENTS:-auto}"
+          if [ -n "$REQUESTED_SHA" ]; then
+            sha="$REQUESTED_SHA"
+            if [ "$mode" = "auto" ]; then
+              mode=both
+            fi
+          elif [ "$EVENT_NAME" = "push" ] && [ "$REQUESTED_LATEST" != "true" ]; then
+            sha="$WORKFLOW_SHA"
+            status=0
+            infra/deploy/github-gate.sh wait-ci "$sha" 3600 || status=$?
+            if [ "$status" = "3" ]; then
+              {
+                echo "sha=$sha"
+                echo "mode=$mode"
+                echo "backend=false"
+                echo "frontend=false"
+              } >> "$GITHUB_OUTPUT"
+              echo "CI of \`$sha\` was cancelled, so nothing is deployed from it. The run of the newer commit deploys what is pending." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if [ "$status" != "0" ]; then
+              exit "$status"
+            fi
+          else
+            sha="$(infra/deploy/github-gate.sh latest-green)"
+          fi
+          backend_base="$(infra/deploy/github-deployment.sh last "$BACKEND_MARKER")"
+          frontend_base="$(infra/deploy/github-deployment.sh last "$FRONTEND_MARKER")"
+          plan="$(infra/deploy/plan-release.sh --target "$sha" --mode "$mode" \
+            --backend-base "$backend_base" --frontend-base "$frontend_base")"
+          echo "$plan"
+          {
+            echo "sha=$sha"
+            echo "mode=$mode"
+            echo "$plan" | grep -E '^(backend|frontend)=(true|false)$'
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Release plan for \`$sha\`"
+            echo
+            echo "| Component | Deploy | Reason |"
+            echo "|---|---|---|"
+            for component in backend frontend; do
+              decision="$(echo "$plan" | sed -n "s/^${component}=//p")"
+              reason="$(echo "$plan" | sed -n "s/^${component}_reason=//p")"
+              echo "| $component | $decision | $reason |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        if: steps.plan.outputs.frontend == 'true'
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: github-deploy-prepare-${{ github.run_id }}
+      - name: Read the frontend build variables
+        id: frontend-env
+        if: steps.plan.outputs.frontend == 'true'
+        env:
+          FACEMATCH_PARAMETER_ROOT: ${{ vars.FACEMATCH_PARAMETER_ROOT }}
+        run: |
+          variables="$(infra/deploy/deploy-frontend.sh --print-env)"
+          delimiter="variables-$(openssl rand -hex 16)"
+          {
+            echo "variables<<$delimiter"
+            echo "$variables"
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+
+  build-frontend:
+    name: Build frontend
+    needs: prepare
+    if: needs.prepare.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Load the build variables
+        env:
+          FRONTEND_ENV: ${{ needs.prepare.outputs.frontend_env }}
+        run: |
+          if [ -z "$FRONTEND_ENV" ]; then
+            echo "::error::The frontend build variables are empty"
+            exit 1
+          fi
+          while IFS= read -r line; do
+            if ! printf '%s' "$line" | grep -Eq '^VITE_[A-Z0-9_]+=[ -~]*$'; then
+              echo "::error::Unexpected frontend build variable"
+              exit 1
+            fi
+            printf '%s\n' "$line" >> "$GITHUB_ENV"
+          done <<< "$FRONTEND_ENV"
+      - run: npm ci
+        working-directory: apps/frontend
+      - run: npm run build
+        working-directory: apps/frontend
+        env:
+          VITE_STANDALONE_CLIENT: ""
+          VITE_API_URL: ""
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-dist
+          path: apps/frontend/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Deploy to production
+    needs: [prepare, build-frontend]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.prepare.outputs.backend == 'true' || needs.prepare.outputs.frontend == 'true') && (needs.build-frontend.result == 'success' || needs.build-frontend.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+      deployments: write
+    env:
+      RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      FACEMATCH_SOURCE_ROOT: ${{ github.workspace }}/release
+      FACEMATCH_PARAMETER_ROOT: ${{ vars.FACEMATCH_PARAMETER_ROOT }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          path: release
+          persist-credentials: false
+      - name: Decide again while holding the deploy lock
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_MODE: ${{ needs.prepare.outputs.mode }}
+          FRONTEND_BUILD: ${{ needs.build-frontend.result }}
+        run: |
+          backend_base="$(infra/deploy/github-deployment.sh last "$BACKEND_MARKER")"
+          frontend_base="$(infra/deploy/github-deployment.sh last "$FRONTEND_MARKER")"
+          plan="$(infra/deploy/plan-release.sh --target "$RELEASE_SHA" --mode "$RELEASE_MODE" \
+            --backend-base "$backend_base" --frontend-base "$frontend_base")"
+          echo "$plan"
+          echo "$plan" | grep -E '^(backend|frontend)=(true|false)$' >> "$GITHUB_OUTPUT"
+          if echo "$plan" | grep -qx 'frontend=true' && [ "$FRONTEND_BUILD" != "success" ]; then
+            echo "::error::The frontend must be published but was not built, because the plan changed while this run waited. Run the Deploy workflow again."
+            exit 1
+          fi
+          {
+            echo "### Release of \`$RELEASE_SHA\`"
+            echo
+            for component in backend frontend; do
+              echo "- $component: $(echo "$plan" | sed -n "s/^${component}_reason=//p")"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        if: steps.plan.outputs.backend == 'true' || steps.plan.outputs.frontend == 'true'
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: github-deploy-${{ github.run_id }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.plan.outputs.backend == 'true'
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        id: runtime
+        if: steps.plan.outputs.backend == 'true'
+        with:
+          script: |
+            for (const name of ['ACTIONS_RUNTIME_TOKEN', 'ACTIONS_RESULTS_URL', 'ACTIONS_CACHE_URL', 'ACTIONS_CACHE_SERVICE_V2']) {
+              const value = process.env[name] || ''
+              if (name === 'ACTIONS_RUNTIME_TOKEN' && value) {
+                core.setSecret(value)
+              }
+              core.setOutput(name, value)
+            }
+      - name: Deploy the backend
+        if: steps.plan.outputs.backend == 'true'
+        env:
+          ACTIONS_RUNTIME_TOKEN: ${{ steps.runtime.outputs.ACTIONS_RUNTIME_TOKEN }}
+          ACTIONS_RESULTS_URL: ${{ steps.runtime.outputs.ACTIONS_RESULTS_URL }}
+          ACTIONS_CACHE_URL: ${{ steps.runtime.outputs.ACTIONS_CACHE_URL }}
+          ACTIONS_CACHE_SERVICE_V2: ${{ steps.runtime.outputs.ACTIONS_CACHE_SERVICE_V2 }}
+          FACEMATCH_BUILDX_ARGS: >-
+            --cache-from type=gha,scope=backend-image
+            --cache-from type=gha,scope=backend-api
+            --cache-to type=gha,mode=max,scope=backend-api
+        run: infra/deploy/deploy-backend.sh --tag "$RELEASE_SHA"
+      - name: Record the backend deployment
+        if: steps.plan.outputs.backend == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          infra/deploy/github-deployment.sh record "$BACKEND_MARKER" "$RELEASE_SHA"
+          echo "- Backend running \`$RELEASE_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.plan.outputs.frontend == 'true'
+        with:
+          name: frontend-dist
+          path: frontend-dist
+      - name: Publish the frontend
+        if: steps.plan.outputs.frontend == 'true'
+        run: infra/deploy/deploy-frontend.sh --publish "$GITHUB_WORKSPACE/frontend-dist" --wait
+      - name: Record the frontend deployment
+        if: steps.plan.outputs.frontend == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          infra/deploy/github-deployment.sh record "$FRONTEND_MARKER" "$RELEASE_SHA"
+          echo "- Frontend published from \`$RELEASE_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: Summarize
+        if: always() && (steps.plan.outputs.backend == 'true' || steps.plan.outputs.frontend == 'true')
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          site_url="$(aws ssm get-parameter --name "${FACEMATCH_PARAMETER_ROOT:-/facematch/production}/deploy/SITE_URL" \
+            --query Parameter.Value --output text 2> /dev/null || true)"
+          {
+            echo
+            echo "Result: $JOB_STATUS"
+            echo
+            if [ -n "$site_url" ]; then
+              echo "Site: $site_url"
+            else
+              echo "The site URL parameter does not exist yet: it is created together with the CloudFront distribution."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

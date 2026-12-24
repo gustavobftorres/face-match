@@ -1,6 +1,7 @@
 import argparse
 import ast
 import io
+import re
 import subprocess
 import sys
 import tokenize
@@ -9,12 +10,43 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PYTHON_SUFFIXES = {".py"}
 BLOCK_SUFFIXES = {".sql", ".css"}
+LINE_MARKERS = {
+    ".tf": ("#", "//", "/*"),
+    ".hcl": ("#", "//", "/*"),
+    ".sh": ("#",),
+    ".yml": ("#",),
+    ".yaml": ("#",),
+}
+GENERATED_NAMES = {".terraform.lock.hcl"}
+HEREDOC_START = re.compile(r"<<[-~]?\s*[\"']?([A-Za-z_][A-Za-z0-9_]*)[\"']?")
 
 
 def tracked_files(suffixes: set[str]) -> list[Path]:
     output = subprocess.run(["git", "ls-files", "-z"], cwd=REPO_ROOT, check=True, capture_output=True).stdout
     paths = [REPO_ROOT / name for name in output.decode().split("\0") if name]
-    return sorted(path for path in paths if path.suffix in suffixes and path.is_file())
+    return sorted(
+        path for path in paths if path.suffix in suffixes and path.name not in GENERATED_NAMES and path.is_file()
+    )
+
+
+def comment_lines(text: str, markers: tuple[str, ...]) -> list[int]:
+    lines = []
+    heredoc_end = None
+    for number, line in enumerate(text.splitlines(), start=1):
+        stripped = line.strip()
+        if heredoc_end is not None:
+            if stripped == heredoc_end:
+                heredoc_end = None
+            continue
+        if number == 1 and stripped.startswith("#!"):
+            continue
+        if stripped.startswith(markers):
+            lines.append(number)
+            continue
+        opening = HEREDOC_START.search(line)
+        if opening:
+            heredoc_end = opening.group(1)
+    return lines
 
 
 def line_offsets(text: str) -> list[int]:
@@ -104,6 +136,8 @@ def strip_spans(text: str, spans: list[tuple[int, int]], placeholders: dict[int,
 
 def scan(path: Path) -> tuple[int, str | None]:
     text = path.read_text(encoding="utf-8")
+    if path.suffix in LINE_MARKERS:
+        return len(comment_lines(text, LINE_MARKERS[path.suffix])), None
     if path.suffix in PYTHON_SUFFIXES:
         spans, docstrings = python_spans(text)
         count = len(spans) + len(docstrings)
@@ -127,6 +161,8 @@ def scan(path: Path) -> tuple[int, str | None]:
 
 def first_line(path: Path) -> int:
     text = path.read_text(encoding="utf-8")
+    if path.suffix in LINE_MARKERS:
+        return comment_lines(text, LINE_MARKERS[path.suffix])[0]
     if path.suffix in PYTHON_SUFFIXES:
         spans, docstrings = python_spans(text)
         lines = [text.count("\n", 0, start) + 1 for start, _ in spans] + [node.lineno for node, _ in docstrings]
@@ -137,11 +173,12 @@ def first_line(path: Path) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Enforce the zero-comment rule for .py, .sql and .css sources")
+    parser = argparse.ArgumentParser(description="Enforce the zero-comment rule for sources and configuration")
     parser.add_argument("--fix", action="store_true")
     args = parser.parse_args()
     offenders = 0
-    for path in tracked_files(PYTHON_SUFFIXES | BLOCK_SUFFIXES):
+    unfixed = 0
+    for path in tracked_files(PYTHON_SUFFIXES | BLOCK_SUFFIXES | set(LINE_MARKERS)):
         count, fixed = scan(path)
         if not count:
             continue
@@ -150,8 +187,14 @@ def main() -> int:
         if args.fix and fixed is not None:
             path.write_text(fixed, encoding="utf-8")
             print(f"fixed {relative} ({count})")
+        elif args.fix:
+            unfixed += 1
+            print(f"::error file={relative},line={first_line(path)}::{count} full-line comment(s); remove them by hand")
         else:
             print(f"::error file={relative},line={first_line(path)}::{count} comment(s) or docstring(s) found")
+    if unfixed:
+        print(f"{unfixed} file(s) are never rewritten automatically (.tf, .hcl, .sh, .yml, .yaml)")
+        return 1
     if offenders and not args.fix:
         print(f"{offenders} file(s) violate the zero-comment rule (AGENTS.md §4.1)")
         return 1

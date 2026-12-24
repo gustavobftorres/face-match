@@ -32,6 +32,15 @@ variable "github_repository" {
   default = "gustavobftorres/face-match"
 }
 
+variable "github_subject_prefix" {
+  type = string
+
+  validation {
+    condition     = can(regex("^repo:[A-Za-z0-9_.-]+(@[0-9]+)?/[A-Za-z0-9_.-]+(@[0-9]+)?$", var.github_subject_prefix))
+    error_message = "github_subject_prefix must be the repository's OIDC sub_claim_prefix, such as repo:owner@1234/name@5678 (or repo:owner/name for repositories without immutable subjects)."
+  }
+}
+
 variable "github_environment" {
   type    = string
   default = "production"

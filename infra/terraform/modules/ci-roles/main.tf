@@ -12,9 +12,8 @@ locals {
   partition         = data.aws_partition.current.partition
   account_id        = data.aws_caller_identity.current.account_id
   region            = data.aws_region.current.region
-  subject_prefix    = "repo:${var.github_repository}"
-  environment_claim = "${local.subject_prefix}:environment:${var.github_environment}"
-  branch_claim      = "${local.subject_prefix}:ref:refs/heads/${var.deploy_branch}"
+  environment_claim = "${var.github_subject_prefix}:environment:${var.github_environment}"
+  branch_claim      = "${var.github_subject_prefix}:ref:refs/heads/${var.deploy_branch}"
   state_bucket_arn  = "arn:${local.partition}:s3:::${var.state_bucket_name}"
   state_object_arn  = "${local.state_bucket_arn}/${var.state_key}"
   state_lock_arn    = "${local.state_bucket_arn}/${var.state_key}.tflock"
@@ -22,7 +21,7 @@ locals {
 
   trust_subjects = {
     deploy          = [local.branch_claim, local.environment_claim]
-    terraform_plan  = [local.branch_claim, local.environment_claim]
+    terraform_plan  = [local.environment_claim]
     terraform_apply = [local.environment_claim]
     migrate         = [local.environment_claim]
   }
@@ -106,6 +105,12 @@ data "aws_iam_policy_document" "deploy" {
       var.instance_arn,
       var.deploy_document_arn,
     ]
+  }
+
+  statement {
+    sid       = "ReadDeployDocument"
+    actions   = ["ssm:GetDocument"]
+    resources = [var.deploy_document_arn]
   }
 
   statement {

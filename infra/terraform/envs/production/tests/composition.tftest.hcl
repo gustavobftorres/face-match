@@ -127,7 +127,8 @@ mock_provider "aws" {
 }
 
 variables {
-  state_bucket_name = "facematch-tfstate-123456789012"
+  state_bucket_name     = "facematch-tfstate-123456789012"
+  github_subject_prefix = "repo:example-owner@1001/example-repo@2002"
 }
 
 run "without_domain" {
@@ -262,4 +263,14 @@ run "rejects_owner_url_on_instance" {
   }
 
   expect_failures = [var.secret_parameter_names]
+}
+
+run "rejects_subject_prefix_without_repo_scheme" {
+  command = plan
+
+  variables {
+    github_subject_prefix = "gustavobftorres/face-match"
+  }
+
+  expect_failures = [var.github_subject_prefix]
 }

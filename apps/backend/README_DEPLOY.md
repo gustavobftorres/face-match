@@ -76,7 +76,7 @@ A implantação multi-tenant na AWS (ADR-015) usa uma distribuição CloudFront 
 
 ### Publicar
 
-Com as credenciais do operador ou, no GitHub Actions, com o papel de deploy:
+Em operação normal ninguém roda estes comandos: cada merge em `main` publica o que mudou, pelo workflow descrito em `infra/deploy/README.md` ("Deploy contínuo"). À mão, com as credenciais do operador:
 
 ```bash
 infra/deploy/deploy-backend.sh

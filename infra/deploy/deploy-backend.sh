@@ -13,6 +13,10 @@ git SHA and rolls the instance to that tag through the deploy SSM document.
   --tag <git sha>     40-character commit to deploy (default: HEAD)
   --roll-only         skip the build; the tag must already exist in ECR (rollback)
   --timeout <seconds> how long to wait for the instance (default: 1500)
+
+FACEMATCH_SOURCE_ROOT builds another checkout of this repository (a rollback to
+an older commit) while the deploy document is still compared with the files next
+to this script.
 TEXT
   exit 64
 }
@@ -43,9 +47,10 @@ while [[ $# -gt 0 ]]; do
 done
 [[ "$timeout_seconds" =~ ^[0-9]+$ ]] || usage
 
-require_commands aws git
+require_commands aws git python3
 require_region
-root="$(repository_root)"
+root="$(source_root)"
+instance_files="$(repository_root)/infra/terraform/modules/backend/instance"
 
 head_sha="$(git -C "$root" rev-parse HEAD)"
 tag="${tag:-$head_sha}"
@@ -62,6 +67,29 @@ image_exists() {
   aws ecr describe-images --repository-name "$repository_name" --image-ids "imageTag=$tag" \
     --query 'imageDetails[0].imageDigest' --output text > /dev/null 2>&1
 }
+
+document_content="$(aws ssm get-document --name "$document_name" --query Content --output text)" ||
+  fail "could not read the deploy document $document_name; apply the Terraform environment first"
+document_check='
+import base64
+import json
+import sys
+
+commands = "\n".join(json.loads(sys.stdin.read())["mainSteps"][0]["inputs"]["runCommand"])
+quote = chr(39)
+stale = []
+for path in sys.argv[1:]:
+    with open(path, "rb") as handle:
+        encoded = base64.b64encode(handle.read()).decode()
+    if f"echo {quote}{encoded}{quote} " not in commands:
+        stale.append(path.rsplit("/", 1)[-1])
+if stale:
+    sys.exit("stale in the document: " + ", ".join(stale))
+'
+python3 -c "$document_check" "$instance_files/compose.yaml" "$instance_files/remote-deploy.sh" <<< "$document_content" ||
+  fail "the deploy document $document_name does not carry the instance files of this checkout; apply the Terraform environment before deploying"
+echo "==> $document_name carries the instance files of this checkout"
+
 
 if image_exists; then
   echo "==> $image already exists in ECR, skipping the build"

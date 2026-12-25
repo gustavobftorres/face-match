@@ -94,8 +94,6 @@ if settings.FRONTEND_DIST:
         "/cadastro",
         "/eventos/{event_slug}",
         "/painel",
-        "/manage",
-        "/admin",
         "/auth/callback",
     ):
         app.add_api_route(path, frontend_page, methods=["GET", "HEAD"], include_in_schema=False)

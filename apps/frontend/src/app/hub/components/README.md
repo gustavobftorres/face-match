@@ -8,4 +8,4 @@ Minimal, high-performance UI sections for the Euaki Business Hub.
 - `hub-hero.tsx`: Centered hero with `EuakiMark`, `SquiggleUnderline`, search bar, and quick suggestion chips.
 - `hub-sidebar.tsx`: Desktop sticky sidebar and mobile horizontal category bar with live category counts, availability filter, and direct macro client suggestions.
 - `client-showcase-grid.tsx`: Instant CSS-transitioned white brand cards presenting each macro client's real logo, category badge, name, and album availability count with zero-flash hover preconnect and tinted subdomain transitions.
-- `hub-footer.tsx`: Minimal Hub footer with brand link, navigation links, and copyright notice.
+- `hub-footer.tsx`: Participant navigation to the directory and the landing explanation. No organizer signup or panel links.

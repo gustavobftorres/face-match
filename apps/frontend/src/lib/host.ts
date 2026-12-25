@@ -42,6 +42,11 @@ export function resolveHubUrl(locationObj?: Location): string {
   return `${loc.protocol}//${host}${port}`;
 }
 
+export function participantDirectoryUrl(hubOrigin?: string | null): string | null {
+  if (import.meta.env.VITE_STANDALONE_CLIENT === "true") return null;
+  return new URL("/app", hubOrigin || resolveHubUrl()).href;
+}
+
 export function getClientStaticLogoPath(slug?: string | null): string | null {
   if (!slug) return null;
   const normalized = slug.toLowerCase();

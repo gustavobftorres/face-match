@@ -53,7 +53,7 @@ This document is the authoritative record of business rules, architectural decis
 - **Rationale:** Real events contain 700+ photos (e.g., Siqui's `16.10.2026 - siqui` has 792 photos / 2,346 faces). Storing raw JPEGs in PostgreSQL `bytea` exhausts Neon storage quotas and slows search; `pgvector` delivers sub-second similarity matching while verifying file-to-event ownership under RLS before serving any image.
 
 ### ADR-004: Hybrid Client Authentication (Email/Password + Google Sign-In)
-- **Decision:** The Client Control Panel (`/painel` and `/manage`) supports both:
+- **Decision:** The Client Control Panel (`/painel`) supports both:
   1. **Email & Password** (`POST /api/v1/session/password`) using stdlib `scrypt` salted hashes (`password_service.py`) verified against `users.password_hash` and `tenant_memberships`.
   2. **Google Identity Sign-In** (`POST /api/v1/session/challenge` + `POST /api/v1/session/google`) verifying nonce, audience, signature, and verified email invitations (`claim_tenant_invitations`).
 - **Session Security:** Both methods mint the same host-bound `app_sessions` record (SHA-256 hashed token stored server-side) with `HttpOnly` session cookie + CSRF token cookie (`X-CSRF-Token` required on all mutations) + strict `Origin` header validation.
@@ -105,7 +105,7 @@ This document is the authoritative record of business rules, architectural decis
 ### ADR-010: Host-aware Frontend Route Chunks
 
 - **Decision:** The host-aware React Router entry point loads the Business Hub, public event page, client panel and Drive OAuth callback through separate lazy imports. The application shell owns the shared loading status and retains the prepainted tenant canvas across direct navigation and route changes. The public selfie upload path has its own image helpers so its bundle skips the Drive OAuth client.
-- **Routing:** Client aliases and redirects are resolved by the existing router. The panel loads for either `/painel` or `/manage`. A Drive callback loads on its callback route, then navigates to the panel after the exchange. Hub hosts load only their Hub route. Route chunk loading preserves the tenant canvas while the tenant context request is pending.
+- **Routing:** Client aliases and redirects are resolved by the existing router. The panel loads at `/painel`. A Drive callback loads on its callback route, then navigates to the panel after the exchange. Hub hosts load only their Hub route. Route chunk loading preserves the tenant canvas while the tenant context request is pending.
 
 ### ADR-011: Separate selfie and event detection, with ranked review photos
 
@@ -156,6 +156,12 @@ The Siqui pilot sets PUBLIC_SEARCH_PRIMARY_DISTANCE to 0.50 (exclusive) and PUBL
 ### ADR-017: Participant and organizer landing page
 
 - Hub hosts serve the public landing at `/` and the separately loaded directory at `/app`. Photo search calls to action and client links back to the directory lead to `/app`. Unknown Hub paths display a not-found page without redirecting. Client subdomain homepages, direct event links and standalone builds retain their existing entry points. Organizer pricing appears at the end. The landing uses illustrative photos and links to `contact@euaki.app` for individual quotes. It collects no selfies or lead data and lists no fixed prices.
+
+### ADR-018: Separate participant navigation from organizer access
+
+- Public discovery at `/app`, brand pages and event links never offer organizer signup, login or panel navigation, including to signed-in organizers. The landing retains commercial information and contact. Organizer onboarding at `/cadastro` remains a direct, separate flow. The tenant panel has a single direct entry at `/painel`. Retire the old UI aliases `/manage` and `/admin`. Drive OAuth still returns to the panel. The API authorization and tenant isolation rules of ADR-001, ADR-002 and ADR-004 remain in force.
+- Keep listed brands with zero published albums discoverable. Show availability without promising publication dates. Their branded empty view offers public discovery and an optional Instagram link, with no selfie controls. Standalone builds omit the directory action. Unavailable event links and loading errors must not imply an album is coming.
+- **Deferred proposal** — [Euaki Studio, issue #86](https://github.com/gustavobftorres/face-match/issues/86) describes a separate organizer workspace with sign-in, a membership-scoped brand switcher and a public preview. Review that issue before designing organizer access. Central sign-in and cross-host sessions require a separate decision. This delivery introduces neither.
 
 ---
 

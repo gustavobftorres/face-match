@@ -31,6 +31,7 @@ import { resolveShareBrandProfile } from "@/lib/share-studio/registry";
 import { detectMobilePlatform } from "@/lib/share-studio/export";
 import { ClientShell } from "./components/client-shell";
 import { ClientHero } from "./components/client-hero";
+import { AlbumNotice } from "./components/album-notice";
 import { EventSelector } from "./components/event-selector";
 
 const MAX_SELFIES = 3;
@@ -64,7 +65,7 @@ export default function ClientHubPage() {
   const [activeModalImage, setActiveModalImage] = useState<FaceSearchMatch | null>(null);
   const [modalInitialMode, setModalInitialMode] = useState<ImageModalMode>("view");
   const [loading, setLoading] = useState(true);
-  const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState<"missing" | "failed" | null>(null);
   const [linkedEventUnavailable, setLinkedEventUnavailable] = useState(false);
   const [cartIds, setCartIds] = useState<string[]>([]);
   const [unlockedGrants, setUnlockedGrants] = useState<Record<string, string>>({});
@@ -106,7 +107,7 @@ export default function ClientHubPage() {
     let cancelled = false;
     const loadClientSpace = async () => {
       setLoading(true);
-      setNotFound(false);
+      setLoadError(null);
       try {
         const [tenantData, eventsData] = await Promise.all([getTenant(), listPublicEvents()]);
         if (cancelled) return;
@@ -118,11 +119,7 @@ export default function ClientHubPage() {
         selectEvent(selection.event);
       } catch (error) {
         if (cancelled) return;
-        if (error instanceof ApiError && error.status === 404) {
-          setNotFound(true);
-        } else {
-          toast.error("Não foi possível carregar este espaço.");
-        }
+        setLoadError(error instanceof ApiError && error.status === 404 ? "missing" : "failed");
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -307,41 +304,31 @@ export default function ClientHubPage() {
     [resultsEventId, unlockedGrants]
   );
 
-  if (notFound) {
-    return (
-      <ClientShell tenant={null} theme={theme}>
-        <section className="mx-auto max-w-xl px-4 py-24 text-center">
-          <h1 className="text-3xl font-semibold">Cliente não encontrado</h1>
-          <p className="mt-3 text-sm opacity-75">
-            Verifique o subdomínio informado ou volte ao Hub do Euaki para escolher um espaço ativo.
-          </p>
-        </section>
-      </ClientShell>
-    );
-  }
+  const showAlbums = !loadError && events.length > 0;
 
   return (
     <ClientShell tenant={tenant} theme={theme}>
-      <ClientHero
-        tenant={tenant}
-        theme={theme}
-        hasEvents={events.length > 0}
-        onQuickUpload={() => fileInputRef.current?.click()}
-        onQuickCamera={handleOpenCamera}
-        onJumpToStudio={scrollToStudio}
-      />
+      {showAlbums && (
+        <ClientHero
+          tenant={tenant}
+          theme={theme}
+          onQuickUpload={() => fileInputRef.current?.click()}
+          onQuickCamera={handleOpenCamera}
+          onJumpToStudio={scrollToStudio}
+        />
+      )}
 
       <section id="studio" ref={studioRef} className="mx-auto max-w-6xl px-3.5 sm:px-6">
-        {events.length === 0 && !loading ? (
-          <EventSelector
-            events={events}
-            selectedEventId={null}
-            onSelectEvent={handleSelectEvent}
-            isLoading={false}
-            theme={theme}
-            clientLogoUrl={tenant?.branding.logo_url}
-            clientName={tenant?.name}
-          />
+        {!showAlbums ? (
+          loading ? (
+            <p role="status" className="py-24 text-center text-sm">Carregando álbuns…</p>
+          ) : (
+            <AlbumNotice
+              tenant={tenant}
+              theme={theme}
+              reason={loadError ?? (linkedEventUnavailable ? "unavailable" : "empty")}
+            />
+          )
         ) : (
           <motion.div
             variants={prefersReducedMotion ? undefined : fadeInUp}

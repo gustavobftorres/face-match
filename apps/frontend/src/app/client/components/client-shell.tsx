@@ -2,7 +2,7 @@ import React, { useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { ArrowLeft, Instagram } from "lucide-react";
 import { Tenant } from "@/lib/tenant-api";
-import { inferClientSlugFromHost, rememberCanvasColor, resolveHubUrl } from "@/lib/host";
+import { inferClientSlugFromHost, participantDirectoryUrl, rememberCanvasColor } from "@/lib/host";
 import { ClientFooterBand, ClientLogo, EuakiMark } from "@/themes/brand-marks";
 import { navigateWithTransition, prefetchOrigin } from "@/components/layout/domain-transition";
 import { ClientThemeConfig } from "@/themes/types";
@@ -15,11 +15,8 @@ interface ClientShellProps {
 
 export function ClientShell({ tenant, theme, children }: ClientShellProps) {
   const location = useLocation();
-  const isPanel = location.pathname.startsWith("/painel") || location.pathname.startsWith("/manage");
-  const hubUrl =
-    import.meta.env.VITE_STANDALONE_CLIENT === "true"
-      ? "/"
-      : new URL("/app", tenant?.hub_url || resolveHubUrl()).href;
+  const isPanel = location.pathname.startsWith("/painel");
+  const hubUrl = participantDirectoryUrl(tenant?.hub_url) ?? "/";
   const inferredSlug = tenant?.slug || inferClientSlugFromHost() || theme.key;
   const displayName = tenant?.name || inferredSlug;
   const currentYear = new Date().getFullYear();

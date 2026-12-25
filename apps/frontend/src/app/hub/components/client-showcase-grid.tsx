@@ -46,7 +46,7 @@ export function ClientShowcaseGrid({
             ? `${client.published_event_count} ${client.published_event_count === 1 ? "álbum" : "álbuns"}${
                 totalPhotos > 0 ? ` · ${totalPhotos.toLocaleString("pt-BR")} fotos` : ""
               }`
-            : "Em breve";
+            : "Sem álbuns disponíveis";
 
         return (
           <a

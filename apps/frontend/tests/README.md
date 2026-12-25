@@ -10,3 +10,7 @@ Node's built-in test runner (`npm test` → `node --test tests/*.test.mjs`). Eac
 ## Desktop camera regression
 
 Run `npm run test:camera` with Google Chrome installed. The browser test starts an isolated Vite server, uses a synthetic video stream and intercepts API requests. It checks that the event page opens a single camera dialog, releases scroll after Escape and capture, and scrolls in both directions with review results expanded.
+
+## Participant navigation
+
+Run `npm run test:navigation` with Google Chrome installed. A temporary Vite server and intercepted API responses exercise the directory, empty brands, an unavailable link, a failed request, a published event and direct panel access. The test checks that participant pages never request a private session or link to organizer entry points.

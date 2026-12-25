@@ -95,14 +95,14 @@ interface PreviewTheme {
 
 const PREVIEW_THEMES: readonly PreviewTheme[] = [
   {
-    id: "grafite",
-    label: "Paleta grafite",
-    swatch: "#0f1115",
+    id: "amarelo",
+    label: "Paleta amarela",
+    swatch: "#f5c518",
     surface: "#ffffff",
     ink: "#0f1115",
-    border: "#dde0e5",
-    buttonBg: "#0f1115",
-    buttonInk: "#ffffff",
+    border: "#dfe2e7",
+    buttonBg: "#f5c518",
+    buttonInk: "#0f1115",
   },
   {
     id: "cobalto",
@@ -115,14 +115,14 @@ const PREVIEW_THEMES: readonly PreviewTheme[] = [
     buttonInk: "#ffffff",
   },
   {
-    id: "areia",
-    label: "Paleta quente",
-    swatch: "#c75325",
-    surface: "#fcf9f2",
-    ink: "#211e1d",
-    border: "#e5dccb",
-    buttonBg: "#211e1d",
-    buttonInk: "#fcf9f2",
+    id: "grafite",
+    label: "Paleta grafite",
+    swatch: "#0f1115",
+    surface: "#ffffff",
+    ink: "#0f1115",
+    border: "#dde0e5",
+    buttonBg: "#0f1115",
+    buttonInk: "#ffffff",
   },
   {
     id: "hibisco",
@@ -135,6 +135,21 @@ const PREVIEW_THEMES: readonly PreviewTheme[] = [
     buttonInk: "#ffffff",
   },
 ];
+
+const ORGANIZER_ROI = [
+  {
+    title: "Molduras personalizadas para o seu evento",
+    text: "Personalize a página com seu logo, suas cores e molduras exclusivas para o público baixar e postar nos stories com a cara da sua marca.",
+  },
+  {
+    title: "Mais fotos compartilhadas e alcance orgânico",
+    text: "Quando cada pessoa encontra suas fotos em segundos, muito mais gente compartilha e marca o evento — ampliando o engajamento orgânico sem mídia paga.",
+  },
+  {
+    title: "Mais ingressos vendidos no próximo evento",
+    text: "Quem volta para buscar e postar as próprias fotos mantém a sua marca viva no pós-evento e chega mais quente para o próximo lote.",
+  },
+] as const;
 
 interface GroupFace {
   x: number;
@@ -248,7 +263,7 @@ function ShutterOverlay() {
       <svg className="eu-aperture" viewBox="0 0 512 512" fill="#f7f8fa">
         <path d={EUAKI_BLADE_PATH} />
         <path d={EUAKI_BLADE_PATH} transform="rotate(180 256 256)" />
-        <circle className="eu-spark" cx="301" cy="211" r="24" fill="#ff4d1c" />
+        <circle className="eu-spark" cx="301" cy="211" r="24" fill="#f5c518" />
       </svg>
       <div className="eu-shutter-flash" />
     </div>
@@ -420,11 +435,7 @@ function PhotoStage() {
                 ? "eu-slide is-leaving"
                 : "eu-slide";
             return (
-              <div
-                key={isActive ? `${file}-${slide.seq}` : file}
-                className={slideClass}
-                aria-hidden={!isActive}
-              >
+              <div key={file} className={slideClass} aria-hidden={!isActive}>
                 <img
                   src={`/${file}.webp`}
                   alt={alt}
@@ -437,40 +448,46 @@ function PhotoStage() {
                 {isActive && (
                   <>
                     {stage === "ready" && slide.seq > 0 && (
-                      <div className="eu-scan-beam" aria-hidden="true" />
+                      <div key={`scan-${slide.seq}`} className="eu-scan-beam" aria-hidden="true" />
                     )}
-                    <FocusReticle x={x} y={y} width={width} pulse={pulse} withTally />
+                    <FocusReticle
+                      key={`reticle-${slide.seq}`}
+                      x={x}
+                      y={y}
+                      width={width}
+                      pulse={pulse}
+                      withTally
+                    />
                   </>
                 )}
               </div>
             );
           })}
 
-          {activePhoto.matchesSelfie && (
-            <button
-              type="button"
-              key={`match-${slide.current}`}
-              className="eu-match"
-              aria-label="Destacar rosto correspondente à selfie"
-              onMouseEnter={() => setPulse((value) => value + 1)}
-              onClick={(event) => {
-                event.stopPropagation();
-                setPulse((value) => value + 1);
-              }}
-            >
-              <img
-                src="/selfie.webp"
-                alt="Selfie da participante"
-                width={620}
-                height={620}
-                decoding="async"
-                draggable={false}
-              />
-              <span aria-hidden="true">
-                <Check size={11} strokeWidth={3} />
-              </span>
-            </button>
-          )}
+          <button
+            type="button"
+            className={activePhoto.matchesSelfie ? "eu-match is-visible" : "eu-match"}
+            aria-label="Destacar rosto correspondente à selfie"
+            aria-hidden={!activePhoto.matchesSelfie}
+            tabIndex={activePhoto.matchesSelfie ? 0 : -1}
+            onMouseEnter={() => setPulse((value) => value + 1)}
+            onClick={(event) => {
+              event.stopPropagation();
+              setPulse((value) => value + 1);
+            }}
+          >
+            <img
+              src="/selfie.webp"
+              alt="Selfie da participante"
+              width={620}
+              height={620}
+              decoding="async"
+              draggable={false}
+            />
+            <span aria-hidden="true">
+              <Check size={11} strokeWidth={3} />
+            </span>
+          </button>
 
           {stage === "intro" && <ShutterOverlay key={take} />}
         </div>
@@ -573,6 +590,14 @@ function OrganizerPreview({ visible }: { visible: boolean }) {
           loading="lazy"
           decoding="async"
         />
+        <div className="eu-moldura" aria-hidden="true">
+          <span className="eu-moldura-badge">
+            <span className="eu-moldura-mark">
+              <EuakiMark size={12} />
+            </span>
+            Festa do curso
+          </span>
+        </div>
         {faceState.scanKey > 0 && (
           <div key={`scan-${faceState.scanKey}`} className="eu-scan-beam" aria-hidden="true" />
         )}
@@ -814,7 +839,7 @@ export default function LandingPage() {
               </div>
               <button
                 type="submit"
-                className="eu-button eu-search-submit"
+                className="eu-button eu-button-yellow eu-search-submit"
                 onMouseEnter={preloadHubPage}
               >
                 Buscar fotos <ArrowRight size={15} />
@@ -908,7 +933,6 @@ export default function LandingPage() {
                 alt=""
                 width={620}
                 height={620}
-                loading="lazy"
                 decoding="async"
               />
               <svg className="eu-proof-arrow" viewBox="0 0 36 14" fill="none">
@@ -982,20 +1006,12 @@ export default function LandingPage() {
               também é seu.
             </h2>
             <div className="eu-feature-list">
-              <div>
-                <h3>Sua marca acompanha as fotos</h3>
-                <p>
-                  Personalize a página com seu logo, suas cores e seu Instagram. Quem voltar para buscar fotos
-                  de outro evento encontra os álbuns no mesmo lugar.
-                </p>
-              </div>
-              <div>
-                <h3>Menos pedidos no direct</h3>
-                <p>
-                  O participante pode usar até três selfies de ângulos diferentes para encontrar mais fotos e
-                  baixar as favoritas pelo celular.
-                </p>
-              </div>
+              {ORGANIZER_ROI.map(({ title, text }) => (
+                <div key={title}>
+                  <h3>{title}</h3>
+                  <p>{text}</p>
+                </div>
+              ))}
             </div>
           </div>
         </section>
@@ -1021,7 +1037,7 @@ export default function LandingPage() {
                 uma proposta pro seu evento.
               </p>
               <div className="eu-contact-actions">
-                <a className="eu-button eu-button-light" href={MAILTO}>
+                <a className="eu-button eu-button-yellow" href={MAILTO}>
                   Pedir uma proposta <ArrowUpRight size={17} />
                 </a>
                 <ContactEmail />

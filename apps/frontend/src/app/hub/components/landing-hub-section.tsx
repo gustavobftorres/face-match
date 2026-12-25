@@ -90,7 +90,7 @@ export function LandingHubSection({
         <div className="eu-hub-head">
           <div>
             <p className="eu-eyebrow">Eventos e marcas</p>
-            <h2 id="eu-hub-heading">Escolha o evento e abra o álbum.</h2>
+            <h2 id="eu-hub-heading">Qual foi o seu evento?</h2>
           </div>
 
           <Link

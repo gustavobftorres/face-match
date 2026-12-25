@@ -16,7 +16,10 @@ interface ClientShellProps {
 export function ClientShell({ tenant, theme, children }: ClientShellProps) {
   const location = useLocation();
   const isPanel = location.pathname.startsWith("/painel") || location.pathname.startsWith("/manage");
-  const hubUrl = import.meta.env.VITE_STANDALONE_CLIENT === "true" ? "/" : tenant?.hub_url || resolveHubUrl();
+  const hubUrl =
+    import.meta.env.VITE_STANDALONE_CLIENT === "true"
+      ? "/"
+      : new URL("/app", tenant?.hub_url || resolveHubUrl()).href;
   const inferredSlug = tenant?.slug || inferClientSlugFromHost() || theme.key;
   const displayName = tenant?.name || inferredSlug;
   const currentYear = new Date().getFullYear();

@@ -6,3 +6,7 @@ Node's built-in test runner (`npm test` → `node --test tests/*.test.mjs`). Eac
 - `event-selection.test.mjs`: linked event matched by slug or id, unknown/closed slug yields no selection and the unavailable flag, client root default (first ready event, else first event), empty list.
 - `tenant-api.test.mjs`: same-origin requests, CSRF header handling, status-preserving `ApiError`, ranked primary and review results, and the admin, hub and public event API calls.
 - `share-studio.test.mjs`: cover-crop geometry, Instagram handle extraction, share captions/filenames, `MediaRecorder` MIME negotiation, and multi-tenant `ShareBrandProfile` registry resolution (active on `siqui`, disabled by default for other tenants until configured).
+
+## Desktop camera regression
+
+Run `npm run test:camera` with Google Chrome installed. The browser test starts an isolated Vite server, uses a synthetic video stream and intercepts API requests. It checks that the event page opens a single camera dialog, releases scroll after Escape and capture, and scrolls in both directions with review results expanded.

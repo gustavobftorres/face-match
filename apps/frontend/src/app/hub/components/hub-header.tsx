@@ -46,7 +46,7 @@ export function HubHeader({ searchQuery = "", onSearchChange }: HubHeaderProps) 
 
         {isSignup ? (
           <Link
-            to="/"
+            to="/app"
             className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl border border-zinc-200 bg-white text-xs font-medium text-[#0F1115] hover:bg-zinc-50 transition-colors"
           >
             <ArrowLeft className="h-3.5 w-3.5" />

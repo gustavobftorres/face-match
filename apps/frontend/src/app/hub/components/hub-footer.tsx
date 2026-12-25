@@ -26,8 +26,8 @@ export function HubFooter() {
             <p className="text-xs text-[#5C6470]">Encontre suas fotos em segundos.</p>
           </div>
 
-          <nav className="flex items-center gap-5 text-xs font-medium text-[#0F1115]">
-            {pathname === "/" ? (
+          <nav className="flex flex-wrap items-center gap-5 text-xs font-medium text-[#0F1115]">
+            {pathname === "/app" ? (
               <button
                 type="button"
                 onClick={scrollToClients}
@@ -36,10 +36,13 @@ export function HubFooter() {
                 Clientes
               </button>
             ) : (
-              <Link to="/" className="hover:opacity-70 transition-opacity">
+              <Link to="/app" className="hover:opacity-70 transition-opacity">
                 Clientes
               </Link>
             )}
+            <Link to="/#recursos" className="hover:opacity-70 transition-opacity">
+              Para organizadores
+            </Link>
             <Link to="/cadastro" className="hover:opacity-70 transition-opacity">
               Criar meu espaço
             </Link>

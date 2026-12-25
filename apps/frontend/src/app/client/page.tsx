@@ -373,15 +373,7 @@ export default function ClientHubPage() {
                   />
                 </div>
               </div>
-              <CameraCaptureModal
-        open={cameraOpen}
-        theme={theme}
-        onClose={() => setCameraOpen(false)}
-        onCapture={(file) => handleAddFiles([file])}
-        onFallbackToGallery={() => fileInputRef.current?.click()}
-      />
-
-      {selectedEvent && isPaidEvent && (
+              {selectedEvent && isPaidEvent && (
                 <div
                   className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium shrink-0"
                   style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg, color: theme.ink }}

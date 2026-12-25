@@ -155,7 +155,7 @@ The Siqui pilot sets PUBLIC_SEARCH_PRIMARY_DISTANCE to 0.50 (exclusive) and PUBL
 
 ### ADR-017: Participant and organizer landing page
 
-- Hub hosts serve the public landing at `/` and the separately loaded directory at `/app`. Photo search calls to action and client links back to the directory lead to `/app`. Unknown Hub paths display a not-found page without redirecting. Client subdomain homepages, direct event links and standalone builds retain their existing entry points. Organizer pricing appears at the end. The landing uses illustrative photos and links to `contact@euaki.app` for individual quotes. It collects no selfies or lead data and lists no fixed prices.
+- Hub hosts serve the public landing at `/` and the separately loaded directory at `/app`. The landing embeds a direct event search bar (forwarding queries to `/app?q=...`) and a live preview of public Hub brands and published albums (`GET /api/v1/hub/clients`, shared via `sessionStorage` cache) so participants reach active events or `/app` immediately, without exposing organizer flows. Photo search calls to action and client links back to the directory lead to `/app`. Unknown Hub paths display a not-found page without redirecting. Client subdomain homepages, direct event links and standalone builds retain their existing entry points. Organizer pricing appears at the end. The landing uses illustrative photos and links to `contact@euaki.app` for individual quotes. It collects no selfies or lead data and lists no fixed prices.
 
 ### ADR-018: Separate participant navigation from organizer access
 

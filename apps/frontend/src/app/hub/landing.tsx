@@ -1,15 +1,16 @@
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
+  type FormEvent,
   type KeyboardEvent,
   type PointerEvent,
 } from "react";
 import {
-  ArrowDown,
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
@@ -18,8 +19,14 @@ import {
   Focus,
   RotateCcw,
   Search,
+  X,
 } from "lucide-react";
-import { EUAKI_BLADE_PATH, EuakiMark } from "@/themes/brand-marks";
+import type { HubClient } from "@/lib/tenant-api";
+import { EUAKI_BLADE_PATH, ClientLogo, EuakiMark } from "@/themes/brand-marks";
+import { resolveClientTheme } from "@/themes/registry";
+import { navigateWithTransition, prefetchOrigin } from "@/components/layout/domain-transition";
+import { loadHubClients, readCachedHubClients } from "./hub-clients-cache";
+import { LandingHubSection } from "./components/landing-hub-section";
 import "./landing.css";
 
 interface PhotoFrame {
@@ -57,6 +64,8 @@ const PHOTOS: readonly PhotoFrame[] = [
     matchesSelfie: true,
   },
 ];
+
+const AUTO_ADVANCE_MS = 4600;
 
 const STEPS = [
   {
@@ -159,14 +168,17 @@ function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function useRevealOnce<T extends HTMLElement>(threshold = 0.2) {
-  const ref = useRef<T | null>(null);
+function useRevealOnce<T extends HTMLElement>(threshold = 0.16) {
+  const [node, setNode] = useState<T | null>(null);
   const [visible, setVisible] = useState(() => prefersReducedMotion());
 
+  const ref = useCallback((element: T | null) => {
+    setNode(element);
+  }, []);
+
   useEffect(() => {
-    if (visible) return;
-    const node = ref.current;
-    if (!node || typeof IntersectionObserver === "undefined") {
+    if (visible || !node) return;
+    if (typeof IntersectionObserver === "undefined") {
       setVisible(true);
       return;
     }
@@ -177,11 +189,11 @@ function useRevealOnce<T extends HTMLElement>(threshold = 0.2) {
           observer.disconnect();
         }
       },
-      { threshold },
+      { threshold, rootMargin: "0px 0px -40px 0px" },
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [threshold, visible]);
+  }, [node, threshold, visible]);
 
   return { ref, visible };
 }
@@ -200,28 +212,32 @@ function FocusReticle({
   y,
   width,
   pulse,
+  withTally = false,
 }: {
   x: number;
   y: number;
   width: number;
   pulse?: number;
+  withTally?: boolean;
 }) {
   return (
-    <svg
+    <div
       key={pulse}
       className={pulse ? "eu-focus eu-focus-pulse" : "eu-focus"}
       style={{ left: `${x}%`, top: `${y}%`, width: `${width}%` }}
-      viewBox="0 0 100 100"
       aria-hidden="true"
     >
-      <path
-        d="M3 25V9Q3 3 9 3H25 M75 3H91Q97 3 97 9V25 M97 75V91Q97 97 91 97H75 M25 97H9Q3 97 3 91V75"
-        fill="none"
-        stroke="white"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-      />
-    </svg>
+      <svg viewBox="0 0 100 100">
+        <path
+          d="M3 25V9Q3 3 9 3H25 M75 3H91Q97 3 97 9V25 M97 75V91Q97 97 91 97H75 M25 97H9Q3 97 3 91V75"
+          fill="none"
+          stroke="white"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        />
+      </svg>
+      {withTally && <span className="eu-focus-tally" />}
+    </div>
   );
 }
 
@@ -241,10 +257,11 @@ function ShutterOverlay() {
 
 function PhotoStage() {
   const reduced = prefersReducedMotion();
-  const [current, setCurrent] = useState(0);
+  const [slide, setSlide] = useState({ current: 0, previous: null as number | null, dir: 1, seq: 0 });
   const [stage, setStage] = useState<"idle" | "intro" | "ready">(reduced ? "ready" : "idle");
   const [take, setTake] = useState(0);
   const [pulse, setPulse] = useState(0);
+  const [paused, setPaused] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef({ active: false, pointerId: -1, startX: 0, deltaX: 0 });
@@ -271,23 +288,37 @@ function PhotoStage() {
 
   useEffect(() => {
     if (stage !== "intro") return;
-    const timer = window.setTimeout(() => setStage("ready"), 840);
+    const timer = window.setTimeout(() => setStage("ready"), 860);
     return () => window.clearTimeout(timer);
   }, [stage, take]);
 
-  const select = useCallback((nextIndex: number) => {
+  const goTo = useCallback((nextIndex: number, explicitDir?: number) => {
     const normalized = ((nextIndex % PHOTOS.length) + PHOTOS.length) % PHOTOS.length;
     setStage("ready");
-    setCurrent(normalized);
+    setSlide((prev) => {
+      if (prev.current === normalized) return prev;
+      const dir = explicitDir ?? (normalized > prev.current ? 1 : -1);
+      return { current: normalized, previous: prev.current, dir, seq: prev.seq + 1 };
+    });
   }, []);
 
-  const move = useCallback(
-    (delta: number) => {
-      setStage("ready");
-      setCurrent((value) => (value + delta + PHOTOS.length) % PHOTOS.length);
-    },
-    [],
-  );
+  const move = useCallback((delta: number) => {
+    setStage("ready");
+    setSlide((prev) => {
+      const next = (prev.current + delta + PHOTOS.length) % PHOTOS.length;
+      return { current: next, previous: prev.current, dir: delta >= 0 ? 1 : -1, seq: prev.seq + 1 };
+    });
+  }, []);
+
+  useEffect(() => {
+    if (stage !== "ready" || paused || reduced) return;
+    const timer = window.setTimeout(() => {
+      if (document.visibilityState === "visible") {
+        move(1);
+      }
+    }, AUTO_ADVANCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [stage, paused, reduced, slide.seq, move]);
 
   const replay = () => {
     if (prefersReducedMotion()) return;
@@ -316,6 +347,7 @@ function PhotoStage() {
     if (event.button !== 0) return;
     const target = event.target as HTMLElement;
     if (target.closest("button")) return;
+    setPaused(true);
     dragRef.current = { active: true, pointerId: event.pointerId, startX: event.clientX, deltaX: 0 };
     event.currentTarget.setPointerCapture(event.pointerId);
     event.currentTarget.setAttribute("data-dragging", "true");
@@ -325,7 +357,7 @@ function PhotoStage() {
     if (!dragRef.current.active || dragRef.current.pointerId !== event.pointerId) return;
     const deltaX = event.clientX - dragRef.current.startX;
     dragRef.current.deltaX = deltaX;
-    const clamped = Math.max(-96, Math.min(96, deltaX));
+    const clamped = Math.max(-110, Math.min(110, deltaX));
     event.currentTarget.style.setProperty("--drag-x", `${clamped}px`);
   };
 
@@ -337,6 +369,7 @@ function PhotoStage() {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     resetDragVisual();
+    setPaused(false);
     if (cancelled) return;
     if (Math.abs(deltaX) >= 44) {
       move(deltaX < 0 ? 1 : -1);
@@ -345,17 +378,27 @@ function PhotoStage() {
     }
   };
 
-  const activePhoto = PHOTOS[current];
+  const activePhoto = PHOTOS[slide.current];
 
   return (
     <div
       ref={stageRef}
       className="eu-gallery"
       data-stage={stage}
+      data-dir={slide.dir > 0 ? "next" : "prev"}
+      data-paused={paused}
       role="group"
       aria-label="Exemplos de fotos de eventos"
       tabIndex={0}
       onKeyDown={handleKeyDown}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setPaused(false);
+        }
+      }}
     >
       <div className="eu-frame">
         <div
@@ -367,11 +410,19 @@ function PhotoStage() {
           onPointerCancel={(event) => finishDrag(event, true)}
         >
           {PHOTOS.map(({ file, alt, x, y, width }, index) => {
-            const isActive = index === current;
+            const isActive = index === slide.current;
+            const isPrevious = index === slide.previous && slide.seq > 0;
+            const slideClass = isActive
+              ? slide.seq > 0
+                ? "eu-slide is-active is-entering"
+                : "eu-slide is-active"
+              : isPrevious
+                ? "eu-slide is-leaving"
+                : "eu-slide";
             return (
               <div
-                key={file}
-                className={isActive ? "eu-slide is-active" : "eu-slide"}
+                key={isActive ? `${file}-${slide.seq}` : file}
+                className={slideClass}
                 aria-hidden={!isActive}
               >
                 <img
@@ -383,7 +434,14 @@ function PhotoStage() {
                   fetchPriority={index === 0 ? "high" : "auto"}
                   draggable={false}
                 />
-                {isActive && <FocusReticle x={x} y={y} width={width} pulse={pulse} />}
+                {isActive && (
+                  <>
+                    {stage === "ready" && slide.seq > 0 && (
+                      <div className="eu-scan-beam" aria-hidden="true" />
+                    )}
+                    <FocusReticle x={x} y={y} width={width} pulse={pulse} withTally />
+                  </>
+                )}
               </div>
             );
           })}
@@ -391,6 +449,7 @@ function PhotoStage() {
           {activePhoto.matchesSelfie && (
             <button
               type="button"
+              key={`match-${slide.current}`}
               className="eu-match"
               aria-label="Destacar rosto correspondente à selfie"
               onMouseEnter={() => setPulse((value) => value + 1)}
@@ -419,7 +478,7 @@ function PhotoStage() {
         <div className="eu-bar">
           <div className="eu-strip" role="tablist" aria-label="Selecionar foto de exemplo">
             {PHOTOS.map(({ file, alt }, index) => {
-              const isSelected = index === current;
+              const isSelected = index === slide.current;
               return (
                 <button
                   key={file}
@@ -428,7 +487,7 @@ function PhotoStage() {
                   aria-selected={isSelected}
                   aria-label={`Ver foto 0${index + 1}: ${alt}`}
                   className={isSelected ? "eu-thumb is-active" : "eu-thumb"}
-                  onClick={() => select(index)}
+                  onClick={() => goTo(index)}
                 >
                   <img
                     src={`/${file}.webp`}
@@ -438,6 +497,14 @@ function PhotoStage() {
                     decoding="async"
                     draggable={false}
                   />
+                  {isSelected && stage === "ready" && !reduced && (
+                    <span
+                      key={slide.seq}
+                      className="eu-thumb-progress"
+                      style={{ "--auto-ms": `${AUTO_ADVANCE_MS}ms` } as CSSProperties}
+                      aria-hidden="true"
+                    />
+                  )}
                 </button>
               );
             })}
@@ -445,7 +512,7 @@ function PhotoStage() {
 
           <div className="eu-controls">
             <span className="eu-counter" aria-live="polite" aria-atomic="true">
-              0{current + 1} <span>/ 0{PHOTOS.length}</span>
+              0{slide.current + 1} <span>/ 0{PHOTOS.length}</span>
               <span className="sr-only">{activePhoto.alt}</span>
             </span>
             <button type="button" aria-label="Foto anterior" onClick={() => move(-1)}>
@@ -470,13 +537,19 @@ function PhotoStage() {
   );
 }
 
-function OrganizerPreview() {
+function OrganizerPreview({ visible }: { visible: boolean }) {
   const [themeIndex, setThemeIndex] = useState(0);
-  const [faceIndex, setFaceIndex] = useState<number | null>(null);
+  const [faceState, setFaceState] = useState<{ index: number | null; scanKey: number }>({
+    index: null,
+    scanKey: 0,
+  });
   const theme = PREVIEW_THEMES[themeIndex];
 
   const cycleFace = () => {
-    setFaceIndex((current) => (current === null ? 0 : (current + 1) % GROUP_FACES.length));
+    setFaceState((current) => ({
+      index: current.index === null ? 0 : (current.index + 1) % GROUP_FACES.length,
+      scanKey: current.scanKey + 1,
+    }));
   };
 
   const previewStyle = {
@@ -487,10 +560,10 @@ function OrganizerPreview() {
     "--preview-btn-ink": theme.buttonInk,
   } as CSSProperties;
 
-  const activeFace = faceIndex === null ? null : GROUP_FACES[faceIndex];
+  const activeFace = faceState.index === null ? null : GROUP_FACES[faceState.index];
 
   return (
-    <div className="eu-example" style={previewStyle}>
+    <div className="eu-example" data-visible={visible} style={previewStyle}>
       <div className="eu-example-media" onClick={cycleFace}>
         <img
           src="/festa.webp"
@@ -500,12 +573,16 @@ function OrganizerPreview() {
           loading="lazy"
           decoding="async"
         />
+        {faceState.scanKey > 0 && (
+          <div key={`scan-${faceState.scanKey}`} className="eu-scan-beam" aria-hidden="true" />
+        )}
         {activeFace && (
           <FocusReticle
-            key={faceIndex}
+            key={`face-${faceState.scanKey}`}
             x={activeFace.x}
             y={activeFace.y}
             width={activeFace.width}
+            withTally
           />
         )}
       </div>
@@ -582,16 +659,85 @@ function ContactEmail() {
 }
 
 export default function LandingPage() {
+  const navigate = useNavigate();
   const [scrolled, setScrolled] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [hubClients, setHubClients] = useState<HubClient[]>(() => readCachedHubClients() ?? []);
+  const [isLoadingClients, setIsLoadingClients] = useState(() => readCachedHubClients() === null);
+  const progressRef = useRef<HTMLDivElement | null>(null);
+
+  const hubReveal = useRevealOnce<HTMLElement>(0.1);
   const proofReveal = useRevealOnce<HTMLDivElement>(0.25);
-  const stepsReveal = useRevealOnce<HTMLOListElement>(0.2);
+  const stepsReveal = useRevealOnce<HTMLElement>(0.18);
+  const orgReveal = useRevealOnce<HTMLElement>(0.18);
+  const contactReveal = useRevealOnce<HTMLElement>(0.2);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 12);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    let active = true;
+    void loadHubClients()
+      .then((clients) => {
+        if (!active) return;
+        setHubClients(clients);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setIsLoadingClients(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
+
+  useEffect(() => {
+    let frame = 0;
+    const updateScroll = () => {
+      frame = 0;
+      const y = window.scrollY;
+      setScrolled(y > 12);
+      const bar = progressRef.current;
+      if (bar) {
+        const max = document.documentElement.scrollHeight - window.innerHeight;
+        const ratio = max > 0 ? Math.min(1, Math.max(0, y / max)) : 0;
+        bar.style.transform = `scaleX(${ratio})`;
+      }
+    };
+    const onScroll = () => {
+      if (!frame) frame = window.requestAnimationFrame(updateScroll);
+    };
+    updateScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, []);
+
+  const quickClients = useMemo(() => hubClients.slice(0, 3), [hubClients]);
+
+  const instantMatches = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return [];
+    return hubClients
+      .filter((client) => {
+        const matchesEvent = client.recent_events.some((event) =>
+          event.name.toLowerCase().includes(query),
+        );
+        return (
+          matchesEvent ||
+          client.name.toLowerCase().includes(query) ||
+          client.slug.toLowerCase().includes(query)
+        );
+      })
+      .slice(0, 3);
+  }, [hubClients, searchQuery]);
+
+  const handleSearchSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    preloadHubPage();
+    const trimmed = searchQuery.trim();
+    const target = trimmed ? `/app?q=${encodeURIComponent(trimmed)}` : "/app";
+    void navigate(target, { viewTransition: true });
+  };
 
   return (
     <div className="eu">
@@ -601,50 +747,157 @@ export default function LandingPage() {
         <div className="eu-wrap eu-header-inner">
           <Brand />
           <nav aria-label="Navegação principal">
+            <a href="#eventos">Eventos</a>
             <a href="#como-funciona">Como funciona</a>
             <a href="#recursos">Para organizadores</a>
           </nav>
           <Link
             to="/app"
+            viewTransition
             className="eu-button eu-button-sm"
             onMouseEnter={preloadHubPage}
             onFocus={preloadHubPage}
           >
-            Buscar minhas fotos <ArrowUpRight size={15} />
+            Ver eventos <ArrowUpRight size={15} />
           </Link>
         </div>
+        <div ref={progressRef} className="eu-scroll-progress" aria-hidden="true" />
       </header>
 
       <main>
         <section className="eu-wrap eu-hero">
           <div className="eu-hero-copy">
             <h1>
-              Se encontre
-              <br />
-              no meio da
-              <br />
-              multidão.
+              <span className="eu-line-mask">
+                <span className="eu-line" style={{ "--line-index": 0 } as CSSProperties}>
+                  Se encontre
+                </span>
+              </span>
+              <span className="eu-line-mask">
+                <span className="eu-line" style={{ "--line-index": 1 } as CSSProperties}>
+                  no meio da
+                </span>
+              </span>
+              <span className="eu-line-mask">
+                <span className="eu-line" style={{ "--line-index": 2 } as CSSProperties}>
+                  multidão.
+                </span>
+              </span>
             </h1>
-            <p>
+
+            <p className="eu-hero-sub">
               Foi à festa, ao show ou à corrida? Tire uma selfie e encontre suas fotos sem precisar olhar o
               álbum inteiro.
             </p>
-            <div className="eu-actions">
+
+            <form className="eu-hero-search" onSubmit={handleSearchSubmit} role="search">
+              <div className="eu-search-field">
+                <Search className="eu-search-icon" size={17} aria-hidden="true" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  onFocus={preloadHubPage}
+                  placeholder="Buscar evento ou marca..."
+                  aria-label="Buscar evento ou organizador"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="eu-search-clear"
+                    aria-label="Limpar busca"
+                    onClick={() => setSearchQuery("")}
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+              </div>
+              <button
+                type="submit"
+                className="eu-button eu-search-submit"
+                onMouseEnter={preloadHubPage}
+              >
+                Buscar fotos <ArrowRight size={15} />
+              </button>
+            </form>
+
+            {instantMatches.length > 0 && (
+              <div className="eu-instant-matches" aria-label="Resultados rápidos">
+                {instantMatches.map((client) => {
+                  const theme = resolveClientTheme(client);
+                  const latest = client.recent_events[0];
+                  const href = latest ? latest.url : client.url;
+                  return (
+                    <a
+                      key={client.id}
+                      href={href}
+                      className="eu-instant-item"
+                      onMouseEnter={() => prefetchOrigin(href)}
+                      onClick={(event) => navigateWithTransition(event, href, theme.canvasBg)}
+                    >
+                      <ClientLogo
+                        slug={client.slug}
+                        logoUrl={client.branding.logo_url}
+                        name={client.name}
+                        size={26}
+                        preferStatic
+                      />
+                      <span className="eu-instant-name">{client.name}</span>
+                      {latest && <span className="eu-instant-event">{latest.name}</span>}
+                      <ArrowUpRight size={14} className="eu-instant-arrow" />
+                    </a>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="eu-quick-row">
+              {quickClients.map((client) => {
+                const theme = resolveClientTheme(client);
+                return (
+                  <a
+                    key={client.id}
+                    href={client.url}
+                    className="eu-quick-chip"
+                    onMouseEnter={() => prefetchOrigin(client.url)}
+                    onFocus={() => prefetchOrigin(client.url)}
+                    onClick={(event) => navigateWithTransition(event, client.url, theme.canvasBg)}
+                  >
+                    <ClientLogo
+                      slug={client.slug}
+                      logoUrl={client.branding.logo_url}
+                      name={client.name}
+                      size={20}
+                      preferStatic
+                    />
+                    <span>{client.name}</span>
+                  </a>
+                );
+              })}
               <Link
-                className="eu-button"
                 to="/app"
+                viewTransition
+                className="eu-quick-all"
                 onMouseEnter={preloadHubPage}
                 onFocus={preloadHubPage}
               >
-                Buscar minhas fotos <Search size={16} />
+                Todos os eventos <ArrowUpRight size={14} />
               </Link>
-              <a className="eu-link-quiet" href="#como-funciona">
-                Como funciona <ArrowDown size={15} />
-              </a>
             </div>
           </div>
+
           <PhotoStage />
         </section>
+
+        <LandingHubSection
+          clients={hubClients}
+          isLoading={isLoadingClients}
+          searchQuery={searchQuery}
+          onClearSearch={() => setSearchQuery("")}
+          onPreloadHub={preloadHubPage}
+          visible={hubReveal.visible}
+          sectionRef={hubReveal.ref}
+        />
 
         <div ref={proofReveal.ref} className="eu-proof" data-visible={proofReveal.visible}>
           <div className="eu-wrap eu-proof-inner">
@@ -658,7 +911,15 @@ export default function LandingPage() {
                 loading="lazy"
                 decoding="async"
               />
-              <ArrowRight className="eu-proof-arrow" size={18} />
+              <svg className="eu-proof-arrow" viewBox="0 0 36 14" fill="none">
+                <path
+                  d="M1 7H34M28 1L34 7L28 13"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
               <div className="eu-proof-pair">
                 <img
                   src="/festival.webp"
@@ -684,13 +945,18 @@ export default function LandingPage() {
           </div>
         </div>
 
-        <section id="como-funciona" className="eu-wrap eu-section">
-          <h2>
+        <section
+          id="como-funciona"
+          ref={stepsReveal.ref}
+          className="eu-wrap eu-section"
+          data-visible={stepsReveal.visible}
+        >
+          <h2 className="eu-reveal-heading">
             <span className="eu-muted-line">Milhares de fotos.</span>
             <br />
             As suas em segundos.
           </h2>
-          <ol ref={stepsReveal.ref} className="eu-steps" data-visible={stepsReveal.visible}>
+          <ol className="eu-steps">
             {STEPS.map(({ title, text }, index) => (
               <li key={title} style={{ "--step-index": index } as CSSProperties}>
                 <span className="eu-step-index">0{index + 1}</span>
@@ -701,8 +967,13 @@ export default function LandingPage() {
           </ol>
         </section>
 
-        <section id="recursos" className="eu-wrap eu-section eu-organizers">
-          <OrganizerPreview />
+        <section
+          id="recursos"
+          ref={orgReveal.ref}
+          className="eu-wrap eu-section eu-organizers"
+          data-visible={orgReveal.visible}
+        >
+          <OrganizerPreview visible={orgReveal.visible} />
           <div className="eu-organizers-copy">
             <p className="eu-eyebrow">Para organizadores</p>
             <h2>
@@ -729,7 +1000,12 @@ export default function LandingPage() {
           </div>
         </section>
 
-        <section id="contato" className="eu-wrap eu-contact-wrap">
+        <section
+          id="contato"
+          ref={contactReveal.ref}
+          className="eu-wrap eu-contact-wrap"
+          data-visible={contactReveal.visible}
+        >
           <div className="eu-contact">
             <div className="eu-contact-lead">
               <p className="eu-eyebrow eu-eyebrow-dark">Preços e contato</p>
@@ -760,6 +1036,7 @@ export default function LandingPage() {
           <Brand />
           <Link
             to="/app"
+            viewTransition
             className="eu-link-quiet"
             onMouseEnter={preloadHubPage}
             onFocus={preloadHubPage}

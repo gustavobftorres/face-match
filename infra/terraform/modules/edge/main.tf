@@ -94,11 +94,6 @@ resource "aws_cloudfront_distribution" "this" {
     domain_name = var.api_origin_domain_name
 
     custom_header {
-      name  = "X-Forwarded-Proto"
-      value = "https"
-    }
-
-    custom_header {
       name  = "X-Origin-Verify"
       value = var.origin_verify_secret
     }

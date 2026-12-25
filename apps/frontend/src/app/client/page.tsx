@@ -111,7 +111,7 @@ export default function ClientHubPage() {
         const [tenantData, eventsData] = await Promise.all([getTenant(), listPublicEvents()]);
         if (cancelled) return;
         setTenant(tenantData);
-        document.title = `${tenantData.name} · Face Match`;
+        document.title = `${tenantData.name} · Euaki`;
         setEvents(eventsData.events);
         const selection = resolveEventSelection(eventsData.events, eventSlug);
         setLinkedEventUnavailable(selection.linkedEventUnavailable);
@@ -313,7 +313,7 @@ export default function ClientHubPage() {
         <section className="mx-auto max-w-xl px-4 py-24 text-center">
           <h1 className="text-3xl font-semibold">Cliente não encontrado</h1>
           <p className="mt-3 text-sm opacity-75">
-            Verifique o subdomínio informado ou volte ao Hub da Face Match para escolher um espaço ativo.
+            Verifique o subdomínio informado ou volte ao Hub do Euaki para escolher um espaço ativo.
           </p>
         </section>
       </ClientShell>

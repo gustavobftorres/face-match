@@ -48,7 +48,7 @@ export default function HubPage() {
   }, []);
 
   useEffect(() => {
-    document.title = "Face Match";
+    document.title = "Euaki";
     const hasCache = readCachedClients() !== null;
     void loadClients(hasCache);
   }, [loadClients]);

@@ -96,11 +96,11 @@ class MockPaymentGateway:
     ) -> ChargeResult:
         reference = f"MOCK-{order_id.hex[:12].upper()}"
         amount_str = f"{amount_cents / 100:.2f}"
-        clean_desc = "".join(ch for ch in description.upper() if ch.isalnum())[:20] or "FACEMATCH"
+        clean_desc = "".join(ch for ch in description.upper() if ch.isalnum())[:20] or "EUAKI"
         pix_code = (
-            f"00020126580014BR.GOV.BCB.PIX0136facematch-local@pix.test"
+            f"00020126580014BR.GOV.BCB.PIX0136euaki-local@pix.test"
             f"520400005303986540{len(amount_str):02d}{amount_str}5802BR"
-            f"5910FACE MATCH6013FLORIANOPOLIS62160512{reference[:12]}6304MOCK{clean_desc[:4]}"
+            f"5905EUAKI6013FLORIANOPOLIS62160512{reference[:12]}6304MOCK{clean_desc[:4]}"
         )
         return ChargeResult(gateway_name=self.name, reference=reference, pix_code=pix_code)
 

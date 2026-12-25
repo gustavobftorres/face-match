@@ -55,12 +55,12 @@ def build_storage_key(tenant_id: UUID, event_id: UUID, file_id: str, variant: st
     return f"{tenant_id}/{event_id}/{variant}/{file_id}.jpg"
 
 
-def apply_watermark(image: Image.Image, label: str = "FACE MATCH") -> Image.Image:
+def apply_watermark(image: Image.Image, label: str = "EUAKI") -> Image.Image:
     base = image.convert("RGBA")
     width, height = base.size
     overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
-    text = f"{(label or 'FACE MATCH').strip().upper()}  •  PRÉVIA"
+    text = f"{(label or 'EUAKI').strip().upper()}  •  PRÉVIA"
     font_size = max(14, min(36, width // 22))
     try:
         font = ImageFont.truetype("DejaVuSans-Bold.ttf", font_size)

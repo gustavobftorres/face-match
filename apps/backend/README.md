@@ -1,5 +1,5 @@
 ---
-title: Drive Face Match Backend
+title: Euaki Backend
 emoji: 🚀
 colorFrom: blue
 colorTo: indigo

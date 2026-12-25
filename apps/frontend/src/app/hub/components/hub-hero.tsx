@@ -1,6 +1,6 @@
 import { motion, useReducedMotion } from "framer-motion";
 import { Search, X } from "lucide-react";
-import { FaceMatchMark } from "@/themes/brand-marks";
+import { EuakiMark } from "@/themes/brand-marks";
 import { fadeInUp } from "@/lib/animations";
 
 interface HubHeroProps {
@@ -32,9 +32,9 @@ export function HubHero({ searchQuery, onSearchChange, quickTerms }: HubHeroProp
         className="relative z-10 mx-auto max-w-2xl text-center space-y-5"
       >
         <div className="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 shadow-[0_2px_10px_-4px_rgba(15,17,21,0.1)]">
-          <FaceMatchMark size={20} />
+          <EuakiMark size={20} />
           <span className="text-xs font-semibold tracking-[-0.01em] text-[#0F1115]">
-            Face Match
+            Euaki
           </span>
         </div>
 

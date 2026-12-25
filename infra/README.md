@@ -1,6 +1,6 @@
 # Infraestrutura
 
-Infraestrutura da implantação do Face Match na AWS, descrita como código. Substitui o piloto de cliente único no Cloud Run (ADR-012 em `AGENTS.md`) por uma implantação multi-tenant completa. O banco passa do Neon para um RDS PostgreSQL privado na mesma VPC.
+Infraestrutura da implantação do Euaki na AWS, descrita como código. Substitui o piloto de cliente único no Cloud Run (ADR-012 em `AGENTS.md`) por uma implantação multi-tenant completa. O banco passa do Neon para um RDS PostgreSQL privado na mesma VPC.
 
 | Diretório | Responsabilidade |
 |---|---|

@@ -1,13 +1,13 @@
-# Face Match — Business Rules, Architecture & Agent Governance
+# Euaki — Business Rules, Architecture & Agent Governance
 
-This document is the authoritative record of business rules, architectural decisions, client identities, and engineering conventions for **Face Match**. Every contributor and AI agent MUST read this file before altering product behavior, routes, schemas, or authentication, and MUST update this file whenever a new business or architectural decision is introduced.
+This document is the authoritative record of business rules, architectural decisions, client identities, and engineering conventions for **Euaki**. Every contributor and AI agent MUST read this file before altering product behavior, routes, schemas, or authentication, and MUST update this file whenever a new business or architectural decision is introduced.
 
 ---
 
 ## 1. Product Domain & Business Rules
 
 ### 1.1 Hierarchy
-- **Business Hub (Face Match):** Root domain (`HUB_HOSTS`) acting as the navigation directory for active clients and their published events.
+- **Business Hub (Euaki):** Root domain (`HUB_HOSTS`) acting as the navigation directory for active clients and their published events.
 - **Client (Tenant):** An organization/brand (`tenants`) with its own subdomain(s), visual identity (`tenant_branding`), authorized administrators (`tenant_memberships`), and **N events**.
 - **Event:** Belongs strictly to one Client (`events.tenant_id`), has lifecycle states (`draft`, `published`, `closed`), links to a Google Drive folder, and owns indexed facial vectors (`event_faces`).
 
@@ -37,7 +37,7 @@ This document is the authoritative record of business rules, architectural decis
 ## 2. Architectural Decision Records (ADRs)
 
 ### ADR-001: Subdomain-Based Multi-Tenancy with Root Business Hub
-- **Decision:** Resolve clients exclusively via the HTTP `Host` header (`siqui.<base>`, `anyclub.<base>`, `apogee.<base>`), ignoring proxy-spoofable headers like `X-Forwarded-Host`. Root hosts configured in `HUB_HOSTS` (e.g., `localhost`, `127.0.0.1`, `facematch.com`, `www.facematch.com`) serve the Face Match Business Hub.
+- **Decision:** Resolve clients exclusively via the HTTP `Host` header (`siqui.<base>`, `anyclub.<base>`, `apogee.<base>`), ignoring proxy-spoofable headers like `X-Forwarded-Host`. Root hosts configured in `HUB_HOSTS` (e.g., `localhost`, `127.0.0.1`, `facematch.com`, `www.facematch.com`) serve the Euaki Business Hub.
 - **Dynamic URLs:** Hub links to client subdomains are derived dynamically from the incoming request scheme/host/port or configured `APP_BASE_DOMAIN` — never hardcoded in source code.
 - **Local Development:** `*.localhost` resolves natively to `127.0.0.1` (RFC 6761), enabling `http://localhost:3000` (Hub) alongside `http://siqui.localhost:3000`, `http://anyclub.localhost:3000`, and `http://apogee.localhost:3000` without editing `/etc/hosts`.
 
@@ -62,7 +62,7 @@ This document is the authoritative record of business rules, architectural decis
 - **Drive Access:** Public Google Drive folders are indexed directly from their folder URL/ID without requiring OAuth. Optional Google Drive OAuth connection in the panel allows indexing private Drive folders.
 
 ### ADR-005: Distinct Visual Identity System & Seamless Cross-Subdomain Transitions
-- **Face Match Business Hub (`/` on root domain):** Neutral gallery/platform visual identity completely distinct from Siqui (`#F7F8FA` canvas, `#FFFFFF` cards, `#0F1115` graphite ink, `#5C6470` slate secondary text, `#FF4D1C` subtle optical catchlight from `/logo.png`, subtle optical dot-grid hero with search, scroll-revealed header without signup CTA, sticky category/suggestions sidebar, featured album cards, and brand cards).
+- **Euaki Business Hub (`/` on root domain):** Neutral gallery/platform visual identity completely distinct from Siqui (`#F7F8FA` canvas, `#FFFFFF` cards, `#0F1115` graphite ink, `#5C6470` slate secondary text, `#FF4D1C` subtle optical catchlight from `/logo.png`, subtle optical dot-grid hero with search, scroll-revealed header without signup CTA, sticky category/suggestions sidebar, featured album cards, and brand cards).
 - **Client 1 — Siqui (`slug: siqui`, `theme_key: siqui`, `@_siqui`):** Preserves the groovy retro warm identity (`#FCF9F2`, `#211E1D`, `#E6511A`, `#F7B519`, `#BA78D3`, `#6D238E`, `#F383AA`, `#82C5B6`, `DaisyMark`, `SquiggleUnderline`, `AntigravityParticles`, `WaveHorizon`) and displays Siqui's authentic flower badge logo (`public/clients/siqui.png` + `tenant_branding.logo_png`). Initial published album: `16.10.2026 - siqui` (792 photos / 2,346 faces).
 - **Client 2 — AnyClub (`slug: anyclub`, `theme_key: anyclub`, `@anyclubfl`):** Sunlit coastal run-club identity (`#FAF6F0` warm paper, `#1C1917` charcoal ink, `#C61F61` hibiscus pink primary, `#FF6F4A` coral, `#F5B700` sun gold) featuring AnyClub's authentic circular logo (`public/clients/anyclub.png` + `tenant_branding.logo_png`).
 - **Client 3 — Apogee (`slug: apogee`, `theme_key: apogee`, `@apogeefln`):** Minimalist high-contrast tech-editorial identity (`#F5F2EB` stone canvas, `#0B1020` midnight navy ink, `#0057FF` / `#0047D1` electric cobalt blue, monospace metadata) featuring Apogee's authentic asymmetric starburst logo (`public/clients/apogee.png` + `tenant_branding.logo_png`).
@@ -146,6 +146,12 @@ The Siqui pilot sets PUBLIC_SEARCH_PRIMARY_DISTANCE to 0.50 (exclusive) and PUBL
 - **Optional domain:** Without `domain_name` the distribution uses its `*.cloudfront.net` certificate and the Hub answers on the distribution domain. With it, Route 53 and an ACM certificate cover the apex, `www` and wildcard client subdomains, and `HUB_HOSTS` / `APP_BASE_DOMAIN` derive from the domain.
 - **Known limitation:** `STORAGE_BACKEND=local` keeps directly uploaded media (ADR-013) on the instance root volume with no backup; replacing the instance loses it.
 - **Status:** ADR-012 and its Neon database remain the live deployment until cutover, when data moves to RDS and ADR-012 is superseded.
+
+### ADR-016: Product Name Euaki
+
+- **Decision:** The product, formerly named Face Match, is called **Euaki**. User-facing text, page titles, the API title, default watermark and mock Pix labels, brand components and living documentation use the new name. The optical-aperture logo and the Hub palette are unchanged.
+- **Preserved technical identifiers:** The repository (`gustavobftorres/face-match`), the Terraform `project` default and everything derived from it (`facematch-*` resources, `/facematch/...` parameters, `/opt/facematch`, database names), `FACEMATCH_*` and `FACE_MATCH_*` environment variables, `fm_*` cookies and storage keys, and example `facematch.*` domains keep the old name. AWS resource descriptions in `.tf` files also keep it, because changing a security group description replaces the group. Renaming any of these is a separate infrastructure migration.
+- **History:** Dated plans in `docs/superpowers/plans` keep the name in use when they were written.
 
 ---
 

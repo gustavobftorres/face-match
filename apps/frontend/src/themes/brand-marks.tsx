@@ -4,17 +4,24 @@ import { getClientStaticLogoPath } from "@/lib/host";
 import { ClientThemeConfig } from "@/themes/types";
 import { DaisyMark, WaveHorizon } from "@/components/theme/theme-motifs";
 
+export const EUAKI_BLADE_PATH =
+  "M447 145 C363 48 193 58 116 147 C32 247 93 370 256 370 C355 370 405 256 339 180 C457 236 421 412 256 412 C105 412 2 309 47 181 C111 -8 355 -11 447 145Z";
+
 export function EuakiMark({ size = 28, className = "" }: { size?: number; className?: string }) {
   return (
-    <img
-      src="/logo.png"
-      alt=""
+    <svg
+      viewBox="0 0 512 512"
       width={size}
       height={size}
-      decoding="async"
-      className={`object-contain select-none ${className}`}
+      fill="#25211f"
+      aria-hidden="true"
+      className={`shrink-0 select-none ${className}`}
       style={{ width: size, height: size }}
-    />
+    >
+      <path d={EUAKI_BLADE_PATH} />
+      <path d={EUAKI_BLADE_PATH} transform="rotate(180 256 256)" />
+      <circle cx="301" cy="211" r="24" fill="#ff4d1c" />
+    </svg>
   );
 }
 

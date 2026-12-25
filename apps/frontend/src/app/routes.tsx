@@ -57,8 +57,6 @@ export function AppRoutes() {
           <Route path="/" element={<ClientHubPage />} />
           <Route path="/eventos/:eventSlug" element={<ClientHubPage />} />
           <Route path="/painel" element={<ClientPanelPage />} />
-          <Route path="/manage" element={<ClientPanelPage />} />
-          <Route path="/admin" element={<Navigate to="/painel" replace />} />
           <Route path="/auth/callback" element={<AuthCallbackPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

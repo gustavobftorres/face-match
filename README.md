@@ -8,7 +8,7 @@ Read [AGENTS.md](./AGENTS.md) for all business rules, access policies, visual id
 
 - **Business Hub (`http://localhost:3000/app` / root domain):** Euaki navigation hub listing active clients (**Siqui**, **AnyClub**, **Apogee**) and published events.
 - **Client Event Hubs (`http://siqui.localhost:3000`, `http://anyclub.localhost:3000`, `http://apogee.localhost:3000`):** Each client renders its own visual identity and published events. **End users search their photos by selfie with zero login required.**
-- **Client Control Panel (`/painel` or `/manage` on each client subdomain):** Protected by client authentication (**Email/Password** or **Google Sign-In**) to create/edit/publish/delete events, index Google Drive folders (public links directly, or private folders via optional Drive OAuth), and customize branding.
+- **Client Control Panel (`/painel` on each client subdomain):** Protected by client authentication (**Email/Password** or **Google Sign-In**) to create/edit/publish/delete events, index Google Drive folders (public links directly, or private folders via optional Drive OAuth), and customize branding.
 
 ## Structure
 

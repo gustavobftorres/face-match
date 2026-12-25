@@ -1,8 +1,6 @@
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowRight, Check, Images } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Check, Images } from "lucide-react";
 import { PublicEvent } from "@/lib/tenant-api";
-import { ClientLogo } from "@/themes/brand-marks";
 import { ClientThemeConfig } from "@/themes/types";
 import { springs } from "@/lib/animations";
 
@@ -12,8 +10,6 @@ interface EventSelectorProps {
   onSelectEvent: (event: PublicEvent) => void;
   isLoading: boolean;
   theme: ClientThemeConfig;
-  clientLogoUrl?: string | null;
-  clientName?: string;
 }
 
 export function EventSelector({
@@ -22,8 +18,6 @@ export function EventSelector({
   onSelectEvent,
   isLoading,
   theme,
-  clientLogoUrl,
-  clientName,
 }: EventSelectorProps) {
   const prefersReducedMotion = useReducedMotion();
 
@@ -37,35 +31,6 @@ export function EventSelector({
             style={{ backgroundColor: theme.surfaceMutedBg }}
           />
         ))}
-      </div>
-    );
-  }
-
-  if (events.length === 0) {
-    return (
-      <div
-        className={`mx-auto max-w-xl border p-8 sm:p-10 text-center ${theme.cardRadiusClass}`}
-        style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg }}
-      >
-        {theme.key === "siqui" && (
-          <div className="mx-auto flex items-center justify-center mb-4">
-            <ClientLogo slug={theme.key} logoUrl={clientLogoUrl} name={clientName} size={52} />
-          </div>
-        )}
-        <h3 className="text-base sm:text-lg font-medium" style={{ color: theme.ink }}>
-          {theme.emptyStateTitle}
-        </h3>
-        <p className="mt-1.5 text-sm max-w-sm mx-auto" style={{ color: theme.inkMuted }}>
-          {theme.emptyStateBody}
-        </p>
-        <Link
-          to="/painel"
-          className={`mt-6 inline-flex items-center gap-1.5 h-10 px-5 text-xs sm:text-sm font-medium transition-opacity hover:opacity-90 ${theme.buttonRadiusClass}`}
-          style={{ backgroundColor: theme.primary, color: theme.primaryText }}
-        >
-          <span>Acessar painel do cliente</span>
-          <ArrowRight className="h-3.5 w-3.5" />
-        </Link>
       </div>
     );
   }

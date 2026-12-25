@@ -12,7 +12,6 @@ import { fadeInUp } from "@/lib/animations";
 interface ClientHeroProps {
   tenant: Tenant | null;
   theme: ClientThemeConfig;
-  hasEvents: boolean;
   onQuickUpload: () => void;
   onQuickCamera: () => void;
   onJumpToStudio: () => void;
@@ -93,7 +92,6 @@ function HeroActions({
 export function ClientHero({
   tenant,
   theme,
-  hasEvents,
   onQuickUpload,
   onQuickCamera,
   onJumpToStudio,
@@ -131,18 +129,16 @@ export function ClientHero({
             Selecione um evento e envie uma selfie.
           </p>
 
-          {hasEvents && (
-            <HeroActions
-              {...actions}
-              ctaBg={theme.ink}
-              ctaText={theme.canvasBg}
-              ctaHover={mixColors(theme.ink, theme.canvasBg, 0.1)}
-              sizeClass="h-12 px-6"
-              radiusClass="rounded-full"
-              outlineAlpha={0.15}
-              showCamera
-            />
-          )}
+          <HeroActions
+            {...actions}
+            ctaBg={theme.ink}
+            ctaText={theme.canvasBg}
+            ctaHover={mixColors(theme.ink, theme.canvasBg, 0.1)}
+            sizeClass="h-12 px-6"
+            radiusClass="rounded-full"
+            outlineAlpha={0.15}
+            showCamera
+          />
         </motion.div>
       </section>
     );
@@ -180,18 +176,16 @@ export function ClientHero({
             {tenant?.tagline || theme.defaultTagline}
           </p>
 
-          {hasEvents && (
-            <HeroActions
-              {...actions}
-              ctaBg={theme.primary}
-              ctaText={theme.primaryText}
-              ctaHover={theme.primaryHover}
-              sizeClass="h-12 px-6"
-              radiusClass="rounded-full"
-              outlineAlpha={0.14}
-              showCamera={false}
-            />
-          )}
+          <HeroActions
+            {...actions}
+            ctaBg={theme.primary}
+            ctaText={theme.primaryText}
+            ctaHover={theme.primaryHover}
+            sizeClass="h-12 px-6"
+            radiusClass="rounded-full"
+            outlineAlpha={0.14}
+            showCamera={false}
+          />
         </motion.div>
       </section>
     );
@@ -219,18 +213,16 @@ export function ClientHero({
             {tenant?.tagline || theme.defaultTagline}
           </p>
 
-          {hasEvents && (
-            <HeroActions
-              {...actions}
-              ctaBg={theme.primary}
-              ctaText={theme.primaryText}
-              ctaHover={theme.primaryHover}
-              sizeClass="h-11 px-5"
-              radiusClass="rounded-xl"
-              outlineAlpha={0.16}
-              showCamera={false}
-            />
-          )}
+          <HeroActions
+            {...actions}
+            ctaBg={theme.primary}
+            ctaText={theme.primaryText}
+            ctaHover={theme.primaryHover}
+            sizeClass="h-11 px-5"
+            radiusClass="rounded-xl"
+            outlineAlpha={0.16}
+            showCamera={false}
+          />
         </motion.div>
       </section>
     );

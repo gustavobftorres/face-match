@@ -33,18 +33,15 @@ export function HubFooter() {
                 onClick={scrollToClients}
                 className="hover:opacity-70 transition-opacity cursor-pointer"
               >
-                Clientes
+                Eventos e marcas
               </button>
             ) : (
               <Link to="/app" className="hover:opacity-70 transition-opacity">
-                Clientes
+                Eventos e marcas
               </Link>
             )}
-            <Link to="/#recursos" className="hover:opacity-70 transition-opacity">
-              Para organizadores
-            </Link>
-            <Link to="/cadastro" className="hover:opacity-70 transition-opacity">
-              Criar meu espaço
+            <Link to="/#como-funciona" className="hover:opacity-70 transition-opacity">
+              Como funciona
             </Link>
           </nav>
         </div>

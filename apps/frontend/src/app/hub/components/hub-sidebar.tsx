@@ -147,7 +147,7 @@ export function HubSidebar({
                       ? `${client.published_event_count} ${
                           client.published_event_count === 1 ? "álbum" : "álbuns"
                         }`
-                      : "Em breve";
+                      : "Sem álbuns disponíveis";
                   return (
                     <a
                       key={client.id}
@@ -167,7 +167,7 @@ export function HubSidebar({
                         <p className="text-xs font-medium text-[#0F1115] truncate">
                           {client.name}
                         </p>
-                        <p className="text-[11px] text-[#5C6470] truncate">
+                        <p className="text-[11px] text-[#5C6470]">
                           {subtitle}
                         </p>
                       </div>

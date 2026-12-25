@@ -9,7 +9,8 @@
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc -b",
     "test": "node --test tests/*.test.mjs",
-    "test:camera": "node --test tests/camera-scroll.browser.mjs"
+    "test:camera": "node --test tests/camera-scroll.browser.mjs",
+    "test:navigation": "node --test tests/participant-navigation.browser.mjs"
   },
   "dependencies": {
     "clsx": "^2.1.1",

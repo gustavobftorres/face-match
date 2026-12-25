@@ -14,7 +14,7 @@ Pydantic `Settings` class loaded from repository-root and backend `.env` / `.env
 - `DATABASE_URL_UNPOOLED` — direct unpooled Postgres connection string for schema DDL and bulk migrations.
 - `DATABASE_ADMIN_URL` — optional owner/migration connection string for CLI provisioning scripts.
 - `APP_BASE_DOMAIN` — base domain used when deriving client subdomain links (e.g., `localhost` or `facematch.com`).
-- `HUB_HOSTS` — JSON list of root hostnames that serve the Face Match Business Hub (`is_hub_host(hostname)`).
+- `HUB_HOSTS` — JSON list of root hostnames that serve the Euaki Business Hub (`is_hub_host(hostname)`).
 - `SESSION_COOKIE_SECURE` — enforces `__Host-` secure HTTPS cookies and HTTPS `Origin` in production (`true`); can be set to `false` for local HTTP `*.localhost` development.
 - `ORIGIN_VERIFY_SECRETS` — JSON list of shared secrets accepted in the `X-Origin-Verify` origin header (`app/api/origin_gate.py`). Empty (default) disables the check for local development; each entry must be at least 32 ASCII characters or the process refuses to start. Production receives it from SSM (ADR-015).
 - `API_V1_STR` — API path prefix.

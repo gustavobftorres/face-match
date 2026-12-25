@@ -1,6 +1,6 @@
 # Módulo database
 
-Banco PostgreSQL 16 no RDS para o Face Match, privado e acessível apenas pela instância do backend. Substitui o Neon a partir do cutover. Este README também é o roteiro do operador para os papéis no RDS (ADR-002), o acesso por túnel e a migração de dados.
+Banco PostgreSQL 16 no RDS para o Euaki, privado e acessível apenas pela instância do backend. Substitui o Neon a partir do cutover. Este README também é o roteiro do operador para os papéis no RDS (ADR-002), o acesso por túnel e a migração de dados.
 
 ## Arquivos
 

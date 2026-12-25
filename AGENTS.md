@@ -1,20 +1,20 @@
-# Face Match — Business Rules, Architecture & Agent Governance
+# Euaki — Business Rules, Architecture & Agent Governance
 
-This document is the authoritative record of business rules, architectural decisions, client identities, and engineering conventions for **Face Match**. Every contributor and AI agent MUST read this file before altering product behavior, routes, schemas, or authentication, and MUST update this file whenever a new business or architectural decision is introduced.
+This document is the authoritative record of business rules, architectural decisions, client identities, and engineering conventions for **Euaki**. Every contributor and AI agent MUST read this file before altering product behavior, routes, schemas, or authentication, and MUST update this file whenever a new business or architectural decision is introduced.
 
 ---
 
 ## 1. Product Domain & Business Rules
 
 ### 1.1 Hierarchy
-- **Business Hub (Face Match):** Root domain (`HUB_HOSTS`) acting as the navigation directory for active clients and their published events.
+- **Business Hub (Euaki):** Root domain (`HUB_HOSTS`) acting as the navigation directory for active clients and their published events.
 - **Client (Tenant):** An organization/brand (`tenants`) with its own subdomain(s), visual identity (`tenant_branding`), authorized administrators (`tenant_memberships`), and **N events**.
 - **Event:** Belongs strictly to one Client (`events.tenant_id`), has lifecycle states (`draft`, `published`, `closed`), links to a Google Drive folder, and owns indexed facial vectors (`event_faces`).
 
 ### 1.2 Access Control Matrix
 | Action | End User (Anonymous) | Authenticated Client (`owner`/`admin` of Host tenant) | Operator CLI (Owner DB Role) |
 |---|---|---|---|
-| Browse Business Hub (`/` on root domain) | Allowed | Allowed | Allowed |
+| Browse landing (`/`) and Business Hub (`/app` on root domain) | Allowed | Allowed | Allowed |
 | Browse Client Hub (`/` and `/eventos/:eventSlug` on client subdomain) | Allowed (`published` events only) | Allowed | Allowed |
 | Upload selfie & search matched photos in a published event | **Allowed — zero login required** | Allowed | Allowed |
 | View/download matched photos from a published event | Allowed (scoped to files belonging to that published event) | Allowed | Allowed |
@@ -37,9 +37,9 @@ This document is the authoritative record of business rules, architectural decis
 ## 2. Architectural Decision Records (ADRs)
 
 ### ADR-001: Subdomain-Based Multi-Tenancy with Root Business Hub
-- **Decision:** Resolve clients exclusively via the HTTP `Host` header (`siqui.<base>`, `anyclub.<base>`, `apogee.<base>`), ignoring proxy-spoofable headers like `X-Forwarded-Host`. Root hosts configured in `HUB_HOSTS` (e.g., `localhost`, `127.0.0.1`, `facematch.com`, `www.facematch.com`) serve the Face Match Business Hub.
+- **Decision:** Resolve clients exclusively via the HTTP `Host` header (`siqui.<base>`, `anyclub.<base>`, `apogee.<base>`), ignoring proxy-spoofable headers like `X-Forwarded-Host`. Root hosts configured in `HUB_HOSTS` (e.g., `localhost`, `127.0.0.1`, `facematch.com`, `www.facematch.com`) serve the Euaki Business Hub.
 - **Dynamic URLs:** Hub links to client subdomains are derived dynamically from the incoming request scheme/host/port or configured `APP_BASE_DOMAIN` — never hardcoded in source code.
-- **Local Development:** `*.localhost` resolves natively to `127.0.0.1` (RFC 6761), enabling `http://localhost:3000` (Hub) alongside `http://siqui.localhost:3000`, `http://anyclub.localhost:3000`, and `http://apogee.localhost:3000` without editing `/etc/hosts`.
+- **Local Development:** `*.localhost` resolves natively to `127.0.0.1` (RFC 6761), enabling `http://localhost:3000` (landing) and `http://localhost:3000/app` (Hub) alongside `http://siqui.localhost:3000`, `http://anyclub.localhost:3000`, and `http://apogee.localhost:3000` without editing `/etc/hosts`.
 
 ### ADR-002: PostgreSQL `FORCE ROW LEVEL SECURITY` + Non-Privileged Runtime Role
 - **Decision:** Every tenant-owned table (`tenants`, `tenant_domains`, `tenant_branding`, `tenant_memberships`, `tenant_invitations`, `login_challenges`, `app_sessions`, `events`, `event_participations`, `event_faces`, `drive_index_runs`, `drive_index_files`, `drive_index_faces`, and the retired `gallery_*` tables) enforces `FORCE ROW LEVEL SECURITY` keyed on transaction-local `app.tenant_id` (`tenant_session(url, tenant_id)`).
@@ -53,7 +53,7 @@ This document is the authoritative record of business rules, architectural decis
 - **Rationale:** Real events contain 700+ photos (e.g., Siqui's `16.10.2026 - siqui` has 792 photos / 2,346 faces). Storing raw JPEGs in PostgreSQL `bytea` exhausts Neon storage quotas and slows search; `pgvector` delivers sub-second similarity matching while verifying file-to-event ownership under RLS before serving any image.
 
 ### ADR-004: Hybrid Client Authentication (Email/Password + Google Sign-In)
-- **Decision:** The Client Control Panel (`/painel` and `/manage`) supports both:
+- **Decision:** The Client Control Panel (`/painel`) supports both:
   1. **Email & Password** (`POST /api/v1/session/password`) using stdlib `scrypt` salted hashes (`password_service.py`) verified against `users.password_hash` and `tenant_memberships`.
   2. **Google Identity Sign-In** (`POST /api/v1/session/challenge` + `POST /api/v1/session/google`) verifying nonce, audience, signature, and verified email invitations (`claim_tenant_invitations`).
 - **Session Security:** Both methods mint the same host-bound `app_sessions` record (SHA-256 hashed token stored server-side) with `HttpOnly` session cookie + CSRF token cookie (`X-CSRF-Token` required on all mutations) + strict `Origin` header validation.
@@ -62,7 +62,7 @@ This document is the authoritative record of business rules, architectural decis
 - **Drive Access:** Public Google Drive folders are indexed directly from their folder URL/ID without requiring OAuth. Optional Google Drive OAuth connection in the panel allows indexing private Drive folders.
 
 ### ADR-005: Distinct Visual Identity System & Seamless Cross-Subdomain Transitions
-- **Face Match Business Hub (`/` on root domain):** Neutral gallery/platform visual identity completely distinct from Siqui (`#F7F8FA` canvas, `#FFFFFF` cards, `#0F1115` graphite ink, `#5C6470` slate secondary text, `#FF4D1C` subtle optical catchlight from `/logo.png`, subtle optical dot-grid hero with search, scroll-revealed header without signup CTA, sticky category/suggestions sidebar, featured album cards, and brand cards).
+- **Euaki Business Hub (`/app` on root domain):** Neutral gallery/platform visual identity completely distinct from Siqui (`#F7F8FA` canvas, `#FFFFFF` cards, `#0F1115` graphite ink, `#5C6470` slate secondary text, `#FF4D1C` subtle optical catchlight from `/logo.png`, subtle optical dot-grid hero with search, scroll-revealed header without signup CTA, sticky category/suggestions sidebar, featured album cards, and brand cards).
 - **Client 1 — Siqui (`slug: siqui`, `theme_key: siqui`, `@_siqui`):** Preserves the groovy retro warm identity (`#FCF9F2`, `#211E1D`, `#E6511A`, `#F7B519`, `#BA78D3`, `#6D238E`, `#F383AA`, `#82C5B6`, `DaisyMark`, `SquiggleUnderline`, `AntigravityParticles`, `WaveHorizon`) and displays Siqui's authentic flower badge logo (`public/clients/siqui.png` + `tenant_branding.logo_png`). Initial published album: `16.10.2026 - siqui` (792 photos / 2,346 faces).
 - **Client 2 — AnyClub (`slug: anyclub`, `theme_key: anyclub`, `@anyclubfl`):** Sunlit coastal run-club identity (`#FAF6F0` warm paper, `#1C1917` charcoal ink, `#C61F61` hibiscus pink primary, `#FF6F4A` coral, `#F5B700` sun gold) featuring AnyClub's authentic circular logo (`public/clients/anyclub.png` + `tenant_branding.logo_png`).
 - **Client 3 — Apogee (`slug: apogee`, `theme_key: apogee`, `@apogeefln`):** Minimalist high-contrast tech-editorial identity (`#F5F2EB` stone canvas, `#0B1020` midnight navy ink, `#0057FF` / `#0047D1` electric cobalt blue, monospace metadata) featuring Apogee's authentic asymmetric starburst logo (`public/clients/apogee.png` + `tenant_branding.logo_png`).
@@ -105,7 +105,7 @@ This document is the authoritative record of business rules, architectural decis
 ### ADR-010: Host-aware Frontend Route Chunks
 
 - **Decision:** The host-aware React Router entry point loads the Business Hub, public event page, client panel and Drive OAuth callback through separate lazy imports. The application shell owns the shared loading status and retains the prepainted tenant canvas across direct navigation and route changes. The public selfie upload path has its own image helpers so its bundle skips the Drive OAuth client.
-- **Routing:** Client aliases and redirects are resolved by the existing router. The panel loads for either `/painel` or `/manage`. A Drive callback loads on its callback route, then navigates to the panel after the exchange. Hub hosts load only their Hub route. Route chunk loading preserves the tenant canvas while the tenant context request is pending.
+- **Routing:** Client aliases and redirects are resolved by the existing router. The panel loads at `/painel`. A Drive callback loads on its callback route, then navigates to the panel after the exchange. Hub hosts load only their Hub route. Route chunk loading preserves the tenant canvas while the tenant context request is pending.
 
 ### ADR-011: Separate selfie and event detection, with ranked review photos
 
@@ -124,7 +124,7 @@ The Siqui pilot sets PUBLIC_SEARCH_PRIMARY_DISTANCE to 0.50 (exclusive) and PUBL
 
 - **Multi-selfie search:** `POST /api/v1/public/events/{event_id}/search` accepts either `target_face` or `target_faces` (1–3 selfies, e.g., frontal + side profiles) and requires explicit LGPD consent (`consent_accepted`). `pgvector` queries match by the minimum Euclidean distance across all submitted selfie vectors without raising global tolerance.
 - **LGPD compliance & analytics:** Events persist `retention_days`, `expires_at`, and aggregate non-PII counters (`search_count`, `zero_result_count`, `download_count`). Hourly Beat task `events.purge_expired_events` purges expired vectors via `list_expired_events()` (`SECURITY DEFINER`) + tenant-scoped sessions. The counters are best-effort: a public search or download waits at most `EVENT_COUNTER_LOCK_TIMEOUT_MS` (default 200 ms) for the event row lock and skips its increment otherwise, so an import promotion (ADR-008) never blocks public search or image delivery. End users can file Art. 18 removal requests (`POST /api/v1/public/events/{event_id}/removal-requests`) resolved by client admins in `/painel`.
-- **Hub categories & self-service signup:** `tenant_branding` adds `category` (`esportes`, `festas`, `comunidades`, `corporativo`) and `listed_on_hub`. Root Hub (`/`) filters listed clients by category and exposes `/cadastro` (`POST /api/v1/hub/signup`), which provisions a new tenant + owner via the narrowly scoped `SECURITY DEFINER` function `public.register_self_service_tenant(...)`, keeping `app_runtime` free of direct write privileges on `tenants`, `tenant_domains`, and `tenant_memberships`.
+- **Hub categories & self-service signup:** `tenant_branding` adds `category` (`esportes`, `festas`, `comunidades`, `corporativo`) and `listed_on_hub`. Root Hub (`/app`) filters listed clients by category and exposes `/cadastro` (`POST /api/v1/hub/signup`), which provisions a new tenant + owner via the narrowly scoped `SECURITY DEFINER` function `public.register_self_service_tenant(...)`, keeping `app_runtime` free of direct write privileges on `tenants`, `tenant_domains`, and `tenant_memberships`.
 - **Pluggable media storage & watermarking:** `StorageBackend` (`LocalDiskStorage` default under `LOCAL_STORAGE_DIR`, swappable for R2/S3) backs direct admin photo uploads (`POST /api/v1/admin/events/{event_id}/photos`, `event_photos` table under FORCE RLS). Server-side diagonal Pillow watermarking applies to `thumb` and `preview` when `delivery_mode = 'paid'` or `watermark_enabled = true`.
 - **Dual delivery mode (`free` vs `paid`):** Events support `delivery_mode`, `price_per_photo_cents`, and progressive `bundle_pricing`. Paid events lock `size=full` with `402` unless a valid `download_grants` token (`?grant=`) is provided. `POST /api/v1/public/events/{event_id}/orders` creates Pix orders via pluggable `PaymentGateway` (`MockPaymentGateway` in local dev, with `confirm-mock` returning immediate download grants).
 
@@ -146,6 +146,22 @@ The Siqui pilot sets PUBLIC_SEARCH_PRIMARY_DISTANCE to 0.50 (exclusive) and PUBL
 - **Optional domain:** Without `domain_name` the distribution uses its `*.cloudfront.net` certificate and the Hub answers on the distribution domain. With it, Route 53 and an ACM certificate cover the apex, `www` and wildcard client subdomains, and `HUB_HOSTS` / `APP_BASE_DOMAIN` derive from the domain.
 - **Known limitation:** `STORAGE_BACKEND=local` keeps directly uploaded media (ADR-013) on the instance root volume with no backup; replacing the instance loses it.
 - **Status:** ADR-012 and its Neon database remain the live deployment until cutover, when data moves to RDS and ADR-012 is superseded.
+
+### ADR-016: Product Name Euaki
+
+- **Decision:** The product, formerly named Face Match, is called **Euaki**. User-facing text, page titles, the API title, default watermark and mock Pix labels, brand components and living documentation use the new name. The optical-aperture logo and the Hub palette are unchanged.
+- **Preserved technical identifiers:** The repository (`gustavobftorres/face-match`), the Terraform `project` default and everything derived from it (`facematch-*` resources, `/facematch/...` parameters, `/opt/facematch`, database names), `FACEMATCH_*` and `FACE_MATCH_*` environment variables, `fm_*` cookies and storage keys, and example `facematch.*` domains keep the old name. AWS resource descriptions in `.tf` files also keep it, because changing a security group description replaces the group. Renaming any of these is a separate infrastructure migration.
+- **History:** Dated plans in `docs/superpowers/plans` keep the name in use when they were written.
+
+### ADR-017: Participant and organizer landing page
+
+- Hub hosts serve the public landing at `/` and the separately loaded directory at `/app`. Photo search calls to action and client links back to the directory lead to `/app`. Unknown Hub paths display a not-found page without redirecting. Client subdomain homepages, direct event links and standalone builds retain their existing entry points. Organizer pricing appears at the end. The landing uses illustrative photos and links to `contact@euaki.app` for individual quotes. It collects no selfies or lead data and lists no fixed prices.
+
+### ADR-018: Separate participant navigation from organizer access
+
+- Public discovery at `/app`, brand pages and event links never offer organizer signup, login or panel navigation, including to signed-in organizers. The landing retains commercial information and contact. Organizer onboarding at `/cadastro` remains a direct, separate flow. The tenant panel has a single direct entry at `/painel`. Retire the old UI aliases `/manage` and `/admin`. Drive OAuth still returns to the panel. The API authorization and tenant isolation rules of ADR-001, ADR-002 and ADR-004 remain in force.
+- Keep listed brands with zero published albums discoverable. Show availability without promising publication dates. Their branded empty view offers public discovery and an optional Instagram link, with no selfie controls. Standalone builds omit the directory action. Unavailable event links and loading errors must not imply an album is coming.
+- **Deferred proposal** — [Euaki Studio, issue #86](https://github.com/gustavobftorres/face-match/issues/86) describes a separate organizer workspace with sign-in, a membership-scoped brand switcher and a public preview. Review that issue before designing organizer access. Central sign-in and cross-host sessions require a separate decision. This delivery introduces neither.
 
 ---
 

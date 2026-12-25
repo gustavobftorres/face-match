@@ -17,7 +17,7 @@ gcloud auth configure-docker "$REGION-docker.pkg.dev"
 docker push "$IMAGE"
 ```
 
-O contexto adicional deve apontar exclusivamente ao dist recém-compilado. O frontend usa caminhos relativos para a API. Deixe VITE_API_URL vazio. O modo de cliente isolado direciona a marca Face Match ao início da Siqui durante o piloto.
+O contexto adicional deve apontar exclusivamente ao dist recém-compilado. O frontend usa caminhos relativos para a API. Deixe VITE_API_URL vazio. O modo de cliente isolado direciona a marca Euaki ao início da Siqui durante o piloto.
 
 ## Preparar banco e serviços
 

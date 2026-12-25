@@ -88,7 +88,14 @@ if settings.FRONTEND_DIST:
     def frontend_page() -> FileResponse:
         return FileResponse(frontend_index, headers={"Cache-Control": "no-cache"})
 
-    for path in ("/", "/cadastro", "/eventos/{event_slug}", "/painel", "/manage", "/admin", "/auth/callback"):
+    for path in (
+        "/",
+        "/app",
+        "/cadastro",
+        "/eventos/{event_slug}",
+        "/painel",
+        "/auth/callback",
+    ):
         app.add_api_route(path, frontend_page, methods=["GET", "HEAD"], include_in_schema=False)
 
     def frontend_file(file: Path) -> FileResponse:

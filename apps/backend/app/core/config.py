@@ -14,7 +14,7 @@ REPO_ROOT = (
 class Settings(BaseSettings):
     API_V1_STR: str = "/api/v1"
     FRONTEND_DIST: str = ""
-    PROJECT_NAME: str = "Face Match"
+    PROJECT_NAME: str = "Euaki"
     REDIS_URL: str = "redis://localhost:6379/0"
     ALLOWED_ORIGINS: list[str] = ["*"]
     GOOGLE_CLIENT_ID: str = ""

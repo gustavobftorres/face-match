@@ -22,8 +22,6 @@ export interface ClientThemeConfig {
   defaultTagline: string;
   heroTitlePrefix: string;
   heroTitleHighlight: string;
-  emptyStateTitle: string;
-  emptyStateBody: string;
   footerLine: string;
   isMonoMeta: boolean;
 }

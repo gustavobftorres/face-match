@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { ArrowLeft, Search, X } from "lucide-react";
-import { FaceMatchMark } from "@/themes/brand-marks";
+import { EuakiMark } from "@/themes/brand-marks";
 
 interface HubHeaderProps {
   searchQuery?: string;
@@ -40,13 +40,13 @@ export function HubHeader({ searchQuery = "", onSearchChange }: HubHeaderProps) 
           tabIndex={visible ? 0 : -1}
           className="inline-flex items-center gap-2.5 text-[#0F1115] hover:opacity-80 transition-opacity shrink-0"
         >
-          <FaceMatchMark size={26} />
-          <span className="text-sm font-semibold tracking-[-0.02em]">Face Match</span>
+          <EuakiMark size={26} />
+          <span className="text-sm font-semibold tracking-[-0.02em]">Euaki</span>
         </Link>
 
         {isSignup ? (
           <Link
-            to="/"
+            to="/app"
             className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl border border-zinc-200 bg-white text-xs font-medium text-[#0F1115] hover:bg-zinc-50 transition-colors"
           >
             <ArrowLeft className="h-3.5 w-3.5" />

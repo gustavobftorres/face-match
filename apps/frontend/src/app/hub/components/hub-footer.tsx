@@ -1,5 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
-import { FaceMatchMark } from "@/themes/brand-marks";
+import { EuakiMark } from "@/themes/brand-marks";
 
 export function HubFooter() {
   const { pathname } = useLocation();
@@ -20,34 +20,34 @@ export function HubFooter() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <Link to="/" className="inline-flex items-center gap-2 text-[#0F1115] hover:opacity-80 transition-opacity">
-              <FaceMatchMark size={24} />
-              <span className="text-sm font-semibold tracking-[-0.02em]">Face Match</span>
+              <EuakiMark size={24} />
+              <span className="text-sm font-semibold tracking-[-0.02em]">Euaki</span>
             </Link>
             <p className="text-xs text-[#5C6470]">Encontre suas fotos em segundos.</p>
           </div>
 
-          <nav className="flex items-center gap-5 text-xs font-medium text-[#0F1115]">
-            {pathname === "/" ? (
+          <nav className="flex flex-wrap items-center gap-5 text-xs font-medium text-[#0F1115]">
+            {pathname === "/app" ? (
               <button
                 type="button"
                 onClick={scrollToClients}
                 className="hover:opacity-70 transition-opacity cursor-pointer"
               >
-                Clientes
+                Eventos e marcas
               </button>
             ) : (
-              <Link to="/" className="hover:opacity-70 transition-opacity">
-                Clientes
+              <Link to="/app" className="hover:opacity-70 transition-opacity">
+                Eventos e marcas
               </Link>
             )}
-            <Link to="/cadastro" className="hover:opacity-70 transition-opacity">
-              Criar meu espaço
+            <Link to="/#como-funciona" className="hover:opacity-70 transition-opacity">
+              Como funciona
             </Link>
           </nav>
         </div>
 
         <div className="pt-4 border-t border-zinc-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-[#5C6470]">
-          <span>© {currentYear} Face Match</span>
+          <span>© {currentYear} Euaki</span>
           <span>Florianópolis, SC</span>
         </div>
       </div>

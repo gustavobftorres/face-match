@@ -2,8 +2,8 @@ import React, { useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { ArrowLeft, Instagram } from "lucide-react";
 import { Tenant } from "@/lib/tenant-api";
-import { inferClientSlugFromHost, rememberCanvasColor, resolveHubUrl } from "@/lib/host";
-import { ClientFooterBand, ClientLogo, FaceMatchMark } from "@/themes/brand-marks";
+import { inferClientSlugFromHost, participantDirectoryUrl, rememberCanvasColor } from "@/lib/host";
+import { ClientFooterBand, ClientLogo, EuakiMark } from "@/themes/brand-marks";
 import { navigateWithTransition, prefetchOrigin } from "@/components/layout/domain-transition";
 import { ClientThemeConfig } from "@/themes/types";
 
@@ -15,8 +15,8 @@ interface ClientShellProps {
 
 export function ClientShell({ tenant, theme, children }: ClientShellProps) {
   const location = useLocation();
-  const isPanel = location.pathname.startsWith("/painel") || location.pathname.startsWith("/manage");
-  const hubUrl = import.meta.env.VITE_STANDALONE_CLIENT === "true" ? "/" : tenant?.hub_url || resolveHubUrl();
+  const isPanel = location.pathname.startsWith("/painel");
+  const hubUrl = participantDirectoryUrl(tenant?.hub_url) ?? "/";
   const inferredSlug = tenant?.slug || inferClientSlugFromHost() || theme.key;
   const displayName = tenant?.name || inferredSlug;
   const currentYear = new Date().getFullYear();
@@ -43,12 +43,12 @@ export function ClientShell({ tenant, theme, children }: ClientShellProps) {
           <div className="flex items-center gap-3 min-w-0">
             <a
               href={hubUrl}
-              title="Face Match"
+              title="Euaki"
               onMouseEnter={() => prefetchOrigin(hubUrl)}
               onClick={(event) => navigateWithTransition(event, hubUrl, "#F7F8FA")}
               className="inline-flex items-center gap-2 shrink-0 hover:opacity-75 transition-opacity"
             >
-              <FaceMatchMark size={26} />
+              <EuakiMark size={26} />
             </a>
 
             <span className="h-4 w-px shrink-0" style={{ backgroundColor: theme.border }} />
@@ -164,8 +164,8 @@ export function ClientShell({ tenant, theme, children }: ClientShellProps) {
               className="inline-flex items-center gap-1.5 hover:opacity-80 transition-opacity"
               style={{ color: theme.inkMuted }}
             >
-              <FaceMatchMark size={16} />
-              <strong style={{ color: theme.ink }}>Face Match</strong>
+              <EuakiMark size={16} />
+              <strong style={{ color: theme.ink }}>Euaki</strong>
             </a>
           </div>
         </div>

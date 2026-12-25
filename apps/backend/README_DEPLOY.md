@@ -72,7 +72,7 @@ A implantação multi-tenant na AWS (ADR-015) usa uma distribuição CloudFront 
 - A imagem é o alvo `api` do Dockerfile, sem o frontend embutido. `FRONTEND_DIST` fica vazio e `VITE_STANDALONE_CLIENT` não é usado: o Hub e os subdomínios de clientes funcionam.
 - O worker e o único Beat rodam na própria instância, não na máquina do operador.
 - A configuração vem do SSM Parameter Store e é renderizada a cada deploy em um arquivo legível só por root. `DATABASE_URL` é a do papel `app_runtime`; a URL do dono nunca chega à instância.
-- `ORIGIN_VERIFY_SECRETS` liga o `OriginGate`: a API só atende requisições que trazem o segredo enviado pela distribuição, e só para elas aplica `X-Forwarded-Proto: https`. O tenant continua vindo do `Host` exato.
+- `ORIGIN_VERIFY_SECRETS` liga o `OriginGate`: a API só atende requisições que trazem o segredo enviado pela distribuição, e trata todas elas como HTTPS, porque a distribuição redireciona HTTP para HTTPS. O tenant continua vindo do `Host` exato.
 
 ### Publicar
 

@@ -15,9 +15,9 @@ Entrega pública do Euaki: uma distribuição CloudFront na frente do bucket do 
 | Caminho | Origem | Cache | Detalhes |
 |---|---|---|---|
 | padrão | S3 (OAC) | `Managed-CachingOptimized` | GET/HEAD/OPTIONS, compressão, `Managed-SecurityHeadersPolicy`, função da SPA. |
-| `/api/*` | EC2, HTTP na porta de origem | `Managed-CachingDisabled` | Todos os métodos, `Managed-AllViewer` (Host, cookies e query strings do visitante), cabeçalhos de origem `X-Forwarded-Proto: https` e `X-Origin-Verify: <segredo>`, timeout de leitura de 60 s. |
+| `/api/*` | EC2, HTTP na porta de origem | `Managed-CachingDisabled` | Todos os métodos, `Managed-AllViewer` (Host, cookies e query strings do visitante), cabeçalho de origem `X-Origin-Verify: <segredo>`, timeout de leitura de 60 s. |
 
-O CloudFront sobrescreve qualquer `X-Forwarded-Proto` enviado pelo visitante com o valor fixo da origem. O valor é sempre `https` porque o comportamento redireciona HTTP para HTTPS. A API só aplica o cabeçalho depois de validar `X-Origin-Verify`, o segredo compartilhado que prova que a requisição veio desta distribuição (`origin_verify_secret`, gerado no módulo `backend`). O valor do segredo fica visível na configuração da distribuição e no estado.
+O CloudFront descarta `X-Forwarded-Proto`, venha do visitante ou da configuração da origem. A API trata como HTTPS toda requisição com `X-Origin-Verify` válido, e isso depende de o comportamento `/api/*` manter `redirect-to-https` (coberto por teste). `X-Origin-Verify` é o segredo compartilhado que prova que a requisição veio desta distribuição (`origin_verify_secret`, gerado no módulo `backend`). O valor do segredo fica visível na configuração da distribuição e no estado.
 
 A política do bucket concede `s3:ListBucket` à distribuição para que um arquivo inexistente responda `404` em vez de `403`.
 

@@ -149,10 +149,14 @@ run "api_origin_headers" {
         for origin in aws_cloudfront_distribution.this.origin : origin if origin.origin_id == "backend-api"
       ]).custom_header : header.name => header.value
       }) == {
-      "X-Forwarded-Proto" = "https"
-      "X-Origin-Verify"   = var.origin_verify_secret
+      "X-Origin-Verify" = var.origin_verify_secret
     }
-    error_message = "The API origin must receive the fixed protocol header and the shared origin secret."
+    error_message = "The API origin must receive the shared origin secret and nothing CloudFront would drop."
+  }
+
+  assert {
+    condition     = one(aws_cloudfront_distribution.this.ordered_cache_behavior).viewer_protocol_policy == "redirect-to-https"
+    error_message = "The API treats every verified request as HTTPS, so the API behavior must redirect HTTP viewers."
   }
 
   assert {

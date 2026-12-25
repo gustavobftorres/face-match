@@ -5,11 +5,7 @@ from starlette.responses import PlainTextResponse
 from app.core.config import settings
 
 SECRET_HEADER = b"x-origin-verify"
-PROTOCOL_HEADER = b"x-forwarded-proto"
-SCHEMES = {
-    "http": {b"http": "http", b"https": "https"},
-    "websocket": {b"http": "ws", b"https": "wss"},
-}
+VERIFIED_SCHEMES = {"http": "https", "websocket": "wss"}
 
 
 def presents_valid_secret(headers: list[tuple[bytes, bytes]], secrets: list[bytes]) -> bool:
@@ -28,7 +24,7 @@ class OriginGate:
 
     async def __call__(self, scope, receive, send):
         secrets = [secret.encode() for secret in settings.ORIGIN_VERIFY_SECRETS]
-        if scope["type"] not in SCHEMES or not secrets:
+        if scope["type"] not in VERIFIED_SCHEMES or not secrets:
             return await self.app(scope, receive, send)
         if not presents_valid_secret(scope["headers"], secrets):
             if scope["type"] == "websocket":
@@ -36,7 +32,5 @@ class OriginGate:
             return await PlainTextResponse("Forbidden", status_code=403)(scope, receive, send)
         forwarded = dict(scope)
         forwarded["headers"] = [(name, value) for name, value in scope["headers"] if name != SECRET_HEADER]
-        protocols = [value.strip().lower() for name, value in scope["headers"] if name == PROTOCOL_HEADER]
-        if len(protocols) == 1 and protocols[0] in SCHEMES[scope["type"]]:
-            forwarded["scheme"] = SCHEMES[scope["type"]][protocols[0]]
+        forwarded["scheme"] = VERIFIED_SCHEMES[scope["type"]]
         await self.app(forwarded, receive, send)

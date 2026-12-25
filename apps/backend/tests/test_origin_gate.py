@@ -91,7 +91,6 @@ def test_gate_accepts_the_secret_and_hides_it_from_the_application(monkeypatch):
     response = get(build_app(calls), {"X-Origin-Verify": CURRENT})
     assert response.status_code == 200
     assert response.json()["saw_secret"] is False
-    assert response.json()["scheme"] == "http"
     assert calls == ["siqui.facematch.example"]
 
 
@@ -101,21 +100,21 @@ def test_gate_accepts_every_configured_secret_during_rotation(monkeypatch):
         assert get(build_app([]), {"X-Origin-Verify": secret}).status_code == 200
 
 
-def test_verified_origin_protocol_makes_generated_urls_https(monkeypatch):
+def test_verified_requests_generate_https_urls_without_a_protocol_header(monkeypatch):
     monkeypatch.setattr(settings, "ORIGIN_VERIFY_SECRETS", [CURRENT])
-    response = get(build_app([]), {"X-Origin-Verify": CURRENT, "X-Forwarded-Proto": "https"})
+    response = get(build_app([]), {"X-Origin-Verify": CURRENT})
     assert response.status_code == 200
     assert response.json()["scheme"] == "https"
     assert response.json()["hub_url"] == "https://facematch.example"
     assert response.json()["client_origin"] == "https://siqui.facematch.example"
 
 
-@pytest.mark.parametrize("protocol", ["ftp", "https, http", "javascript"])
-def test_unexpected_forwarded_protocol_is_ignored(monkeypatch, protocol):
+@pytest.mark.parametrize("protocol", ["http", "ftp", "https, http", "javascript"])
+def test_forwarded_protocol_is_never_trusted(monkeypatch, protocol):
     monkeypatch.setattr(settings, "ORIGIN_VERIFY_SECRETS", [CURRENT])
     response = get(build_app([]), {"X-Origin-Verify": CURRENT, "X-Forwarded-Proto": protocol})
     assert response.status_code == 200
-    assert response.json()["scheme"] == "http"
+    assert response.json()["scheme"] == "https"
 
 
 def test_forwarded_host_is_never_trusted(monkeypatch):
@@ -125,7 +124,6 @@ def test_forwarded_host_is_never_trusted(monkeypatch):
         build_app(calls),
         {
             "X-Origin-Verify": CURRENT,
-            "X-Forwarded-Proto": "https",
             "X-Forwarded-Host": "anyclub.facematch.example",
             "Forwarded": "host=anyclub.facematch.example;proto=https",
         },
@@ -170,7 +168,7 @@ def test_gate_accepts_websockets_with_the_secret(monkeypatch):
     monkeypatch.setattr(settings, "ORIGIN_VERIFY_SECRETS", [CURRENT])
     calls: list[str] = []
     client = TestClient(build_app(calls), base_url="http://siqui.facematch.example")
-    headers = {"X-Origin-Verify": CURRENT, "X-Forwarded-Proto": "https"}
+    headers = {"X-Origin-Verify": CURRENT}
     with client.websocket_connect("/socket", headers=headers) as websocket:
         assert websocket.receive_json() == {"scheme": "wss", "saw_secret": False}
     assert calls == ["socket"]

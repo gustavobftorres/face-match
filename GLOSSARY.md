@@ -1,8 +1,8 @@
-# Face Match Context
+# Euaki Context
 
 ## Purpose
 
-Face Match searches a local or remote photo collection for images containing a
+Euaki searches a local or remote photo collection for images containing a
 person represented by reference media. The evaluation boundary runs this search
 offline against declared local media so two implementations can be compared
 without using a test set to tune their behavior.

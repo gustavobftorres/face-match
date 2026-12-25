@@ -50,7 +50,7 @@ export default function HubSignupPage() {
   const [created, setCreated] = useState<HubSignupResponse | null>(null);
 
   useEffect(() => {
-    document.title = "Criar espaço · Face Match";
+    document.title = "Criar espaço · Euaki";
   }, []);
 
   const baseDomain = previewBaseDomain();
@@ -131,7 +131,7 @@ export default function HubSignupPage() {
             <div className="rounded-2xl border border-zinc-200/80 bg-white p-6 sm:p-9 shadow-[0_12px_36px_-22px_rgba(15,17,21,0.18)] space-y-6">
               <div className="space-y-1.5">
                 <h1 className="text-2xl font-semibold tracking-[-0.025em] text-[#0F1115]">
-                  Crie seu espaço no Face Match
+                  Crie seu espaço no Euaki
                 </h1>
                 <p className="text-sm text-[#5C6470]">
                   Subdomínio próprio, identidade visual personalizável e galerias gratuitas ou pagas.
@@ -241,7 +241,7 @@ export default function HubSignupPage() {
                     className="mt-0.5 h-4 w-4 rounded accent-[#0F1115]"
                   />
                   <span>
-                    Exibir minha marca e álbuns publicados na vitrine pública do Hub Face Match. (Desmarque para acesso apenas por link direto.)
+                    Exibir minha marca e álbuns publicados na vitrine pública do Hub Euaki. (Desmarque para acesso apenas por link direto.)
                   </span>
                 </label>
 

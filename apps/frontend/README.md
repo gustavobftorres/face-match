@@ -1,6 +1,6 @@
-# Face Match — Frontend
+# Euaki — Frontend
 
-React 19 + Vite + Tailwind CSS v4 single-page app serving both the Face Match Business Hub and every client subdomain. Business rules, client identities and architecture live in the root `AGENTS.md`.
+React 19 + Vite + Tailwind CSS v4 single-page app serving both the Euaki Business Hub and every client subdomain. Business rules, client identities and architecture live in the root `AGENTS.md`.
 
 ## Routes
 

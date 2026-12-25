@@ -1,4 +1,4 @@
-# Face Match Documentation
+# Euaki Documentation
 
 ## Purpose
 System documentation, evaluation datasets, and architectural implementation plans.

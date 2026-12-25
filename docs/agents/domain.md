@@ -4,7 +4,7 @@ How the engineering skills should consume this repo's domain documentation when 
 
 ## Before exploring, read these
 
-- **`GLOSSARY.md`** at the repo root: the ubiquitous language of Face Match.
+- **`GLOSSARY.md`** at the repo root: the ubiquitous language of Euaki.
 - **`AGENTS.md` section 2 (Architectural Decision Records)**: read the ADRs that touch the area you're about to work in. Section 1 holds the business rules and access-control matrix, which are equally binding.
 
 If a glossary term is missing, **proceed silently**. Don't flag its absence; the `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) fills it in lazily when terms actually get resolved.

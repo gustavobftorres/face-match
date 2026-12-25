@@ -116,7 +116,7 @@ export const CLIENT_THEMES: Record<ClientThemeKey, ClientThemeConfig> = {
     heroTitleHighlight: "suas fotos",
     emptyStateTitle: "Nenhum evento publicado ainda",
     emptyStateBody: "Assim que o organizador publicar o primeiro álbum, ele aparecerá aqui.",
-    footerLine: "Powered by Face Match.",
+    footerLine: "Powered by Euaki.",
     isMonoMeta: false,
   },
 };

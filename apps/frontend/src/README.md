@@ -1,7 +1,7 @@
 # Frontend Source
 
 ## Purpose
-Main client application codebase for the Face Match multi-tenant user interface.
+Main client application codebase for the Euaki multi-tenant user interface.
 
 ## Internal Architecture
 - `app`: Host-aware route pages (`hub/` for root domain, `client/` and `client/panel/` for client subdomains, `components/` for shared face-search studio primitives, `auth/callback/` for optional Google Drive OAuth).

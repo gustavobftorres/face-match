@@ -1,11 +1,11 @@
 # hub/components
 
 ## Purpose
-Minimal, high-performance UI sections for the Face Match Business Hub.
+Minimal, high-performance UI sections for the Euaki Business Hub.
 
 ## Files
-- `hub-header.tsx`: Scroll-revealed fixed header on `/` (hidden at the top of the page, fades in after scrolling with `FaceMatchMark` and compact search, no signup CTA); always visible with back link on `/cadastro`.
-- `hub-hero.tsx`: Centered hero with `FaceMatchMark`, `SquiggleUnderline`, search bar, and quick suggestion chips.
+- `hub-header.tsx`: Scroll-revealed fixed header on `/` (hidden at the top of the page, fades in after scrolling with `EuakiMark` and compact search, no signup CTA); always visible with back link on `/cadastro`.
+- `hub-hero.tsx`: Centered hero with `EuakiMark`, `SquiggleUnderline`, search bar, and quick suggestion chips.
 - `hub-sidebar.tsx`: Desktop sticky sidebar and mobile horizontal category bar with live category counts, availability filter, and direct macro client suggestions.
 - `client-showcase-grid.tsx`: Instant CSS-transitioned white brand cards presenting each macro client's real logo, category badge, name, and album availability count with zero-flash hover preconnect and tinted subdomain transitions.
 - `hub-footer.tsx`: Minimal Hub footer with brand link, navigation links, and copyright notice.

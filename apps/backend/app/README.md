@@ -1,4 +1,4 @@
-# Face Match Backend
+# Euaki Backend
 
 ## Overview
 FastAPI + Celery + Redis + PostgreSQL (RLS + `pgvector`) backend for multi-tenant event photography search and authenticated client Google Drive indexing.

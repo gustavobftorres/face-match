@@ -238,7 +238,7 @@ async def _serve_watermarked_variant(
             source_bytes = await run_in_threadpool(cached_path.read_bytes)
     if source_bytes is None:
         return None
-    label = meta.get("tenant_name") or "FACE MATCH"
+    label = meta.get("tenant_name") or "EUAKI"
     watermarked = await run_in_threadpool(
         render_jpeg_variant,
         source_bytes,

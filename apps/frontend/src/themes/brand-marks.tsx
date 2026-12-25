@@ -4,7 +4,7 @@ import { getClientStaticLogoPath } from "@/lib/host";
 import { ClientThemeConfig } from "@/themes/types";
 import { DaisyMark, WaveHorizon } from "@/components/theme/theme-motifs";
 
-export function FaceMatchMark({ size = 28, className = "" }: { size?: number; className?: string }) {
+export function EuakiMark({ size = 28, className = "" }: { size?: number; className?: string }) {
   return (
     <img
       src="/logo.png"
@@ -44,7 +44,7 @@ export function ClientLogo({
     : "object-cover rounded-full ring-1 ring-black/8 bg-white";
 
   if (!effectiveSrc) {
-    return <FaceMatchMark size={size} className={className} />;
+    return <EuakiMark size={size} className={className} />;
   }
 
   return (
@@ -84,7 +84,7 @@ export function ClientBrandMark({
   if (themeKey === "anyclub" || themeKey === "apogee" || logoUrl) {
     return <ClientLogo slug={themeKey} logoUrl={logoUrl} size={size} className={className} />;
   }
-  return <FaceMatchMark size={size} className={className} />;
+  return <EuakiMark size={size} className={className} />;
 }
 
 const ANYCLUB_HORIZON_COLORS = ["#FFD23F", "#FF6F4A", "#C61F61"];

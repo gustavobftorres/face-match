@@ -1,6 +1,6 @@
 # Módulo edge
 
-Entrega pública do Face Match: uma distribuição CloudFront na frente do bucket do frontend e da API.
+Entrega pública do Euaki: uma distribuição CloudFront na frente do bucket do frontend e da API.
 
 ## Arquivos
 

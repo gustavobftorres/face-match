@@ -54,3 +54,39 @@ test('empty event list selects nothing', () => {
   assert.deepEqual(selection.resolveEventSelection([]), { event: null, linkedEventUnavailable: false });
   assert.deepEqual(selection.resolveEventSelection([], 'primeiro'), { event: null, linkedEventUnavailable: true });
 });
+
+test('filterPublicEvents filters by query across name, slug, and description', () => {
+  const events = [
+    { name: 'Corrida da Lagoa', slug: 'corrida-lagoa', description: '5km matinal', delivery_mode: 'free' },
+    { name: 'Festa Siqui', slug: 'siqui-2026', description: 'Edição verão', delivery_mode: 'paid' },
+  ];
+  assert.equal(selection.filterPublicEvents(events, '').length, 2);
+  assert.deepEqual(
+    selection.filterPublicEvents(events, 'lagoa').map((e) => e.slug),
+    ['corrida-lagoa']
+  );
+  assert.deepEqual(
+    selection.filterPublicEvents(events, 'verão').map((e) => e.slug),
+    ['siqui-2026']
+  );
+  assert.deepEqual(
+    selection.filterPublicEvents(events, '2026').map((e) => e.slug),
+    ['siqui-2026']
+  );
+  assert.deepEqual(selection.filterPublicEvents(events, 'inexistente'), []);
+});
+
+test('filterPublicEvents filters by delivery mode', () => {
+  const events = [
+    { name: 'Aberto', slug: 'aberto', description: null },
+    { name: 'Pago', slug: 'pago', description: null, delivery_mode: 'paid' },
+  ];
+  assert.deepEqual(
+    selection.filterPublicEvents(events, '', 'free').map((e) => e.slug),
+    ['aberto']
+  );
+  assert.deepEqual(
+    selection.filterPublicEvents(events, '', 'paid').map((e) => e.slug),
+    ['pago']
+  );
+});

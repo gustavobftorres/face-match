@@ -74,6 +74,11 @@ export function ImageDetailModal({
   const thumbUrl = match ? imageUrlBuilder(match.file_id, "thumb", false) : "";
   const previewUrl = match ? imageUrlBuilder(match.file_id, "preview", false) : "";
   const downloadUrl = match ? imageUrlBuilder(match.file_id, "full", true) : "";
+  const studioPhotoUrl = match
+    ? isPaidEvent && isUnlocked
+      ? imageUrlBuilder(match.file_id, "full", false)
+      : previewUrl
+    : "";
 
   const handleRemovalSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -221,7 +226,7 @@ export function ImageDetailModal({
 
             {canDownloadDirectly && mode === "studio" ? (
               <PhotoShareStudio
-                photoUrl={previewUrl}
+                photoUrl={studioPhotoUrl}
                 fileName={match.file_name || "foto.jpg"}
                 eventName={eventName || ""}
                 tenant={tenant}

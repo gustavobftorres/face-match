@@ -1,10 +1,34 @@
 import { ClientThemeConfig } from "@/themes/types";
-import { buildShareFileName, getShareFormat, pickSupportedVideoMimeType } from "./formats";
+import {
+  buildShareFileName,
+  getShareFormat,
+  normalizeBaseMimeType,
+  normalizeShareFileName,
+  pickSupportedVideoMimeType,
+  SupportedVideoMime,
+} from "./formats";
 import { ShareAspectRatio, ShareExportResult, ShareFramePreset } from "./types";
 
 export interface LoadedCanvasImage {
   image: HTMLImageElement;
+  blob: Blob;
+  objectUrl: string;
   revoke: () => void;
+}
+
+function getErrorName(error: unknown): string {
+  if (error instanceof DOMException) return error.name;
+  if (typeof error === "object" && error !== null && "name" in error) {
+    const name = (error as { name?: unknown }).name;
+    if (typeof name === "string") return name;
+  }
+  return "";
+}
+
+export function createNormalizedPhotoFile(blob: Blob, fileName: string): File {
+  const mime = normalizeBaseMimeType(blob.type, "image/jpeg");
+  const normalizedName = normalizeShareFileName(fileName, mime);
+  return new File([blob], normalizedName, { type: mime });
 }
 
 export async function loadCanvasImage(url: string): Promise<LoadedCanvasImage> {
@@ -23,6 +47,8 @@ export async function loadCanvasImage(url: string): Promise<LoadedCanvasImage> {
     });
     return {
       image,
+      blob,
+      objectUrl,
       revoke: () => URL.revokeObjectURL(objectUrl),
     };
   } catch (error) {
@@ -53,6 +79,12 @@ export interface ExportFrameParams {
   durationMs?: number;
 }
 
+function canvasToBlob(canvas: HTMLCanvasElement, mimeType: string, quality?: number): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    canvas.toBlob((result) => resolve(result), mimeType, quality);
+  });
+}
+
 export async function exportStylizedPhoto(params: ExportFrameParams): Promise<ShareExportResult> {
   const spec = getShareFormat(params.format);
   const canvas = document.createElement("canvas");
@@ -77,36 +109,41 @@ export async function exportStylizedPhoto(params: ExportFrameParams): Promise<Sh
     animated: false,
   });
 
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (result) => {
-        if (result) resolve(result);
-        else reject(new Error("Não foi possível gerar a imagem estilizada."));
-      },
-      "image/png",
-      0.95
-    );
-  });
+  let mimeType = "image/jpeg";
+  let extension = "jpg";
+  let blob = await canvasToBlob(canvas, "image/jpeg", 0.92);
+  if (!blob) {
+    mimeType = "image/png";
+    extension = "png";
+    blob = await canvasToBlob(canvas, "image/png");
+  }
+  if (!blob) {
+    throw new Error("Não foi possível gerar a imagem estilizada.");
+  }
 
-  const fileName = buildShareFileName(params.brandSlug, params.preset.id, params.format, "png");
-  const file = new File([blob], fileName, { type: "image/png" });
+  const fileName = buildShareFileName(params.brandSlug, params.preset.id, params.format, extension);
+  const file = new File([blob], fileName, { type: mimeType });
   return {
     file,
     blob,
-    mimeType: "image/png",
+    mimeType,
     isVideo: false,
   };
 }
 
-export function isVideoExportSupported(): boolean {
+export function getSupportedVideoInfo(): SupportedVideoMime | null {
   if (typeof window === "undefined" || typeof MediaRecorder === "undefined") {
-    return false;
+    return null;
   }
   const probe = document.createElement("canvas");
   if (typeof probe.captureStream !== "function") {
-    return false;
+    return null;
   }
-  return Boolean(pickSupportedVideoMimeType((mime) => MediaRecorder.isTypeSupported(mime)));
+  return pickSupportedVideoMimeType((mime) => MediaRecorder.isTypeSupported(mime));
+}
+
+export function isVideoExportSupported(): boolean {
+  return Boolean(getSupportedVideoInfo());
 }
 
 export async function exportAnimatedVideo(
@@ -146,7 +183,7 @@ export async function exportAnimatedVideo(
 
   const stopPromise = new Promise<Blob>((resolve, reject) => {
     recorder.onstop = () => {
-      resolve(new Blob(chunks, { type: supported.mimeType }));
+      resolve(new Blob(chunks, { type: supported.baseMimeType }));
     };
     recorder.onerror = () => {
       reject(new Error("Erro ao gravar vídeo animado."));
@@ -201,11 +238,11 @@ export async function exportAnimatedVideo(
     params.format,
     supported.extension
   );
-  const file = new File([blob], fileName, { type: supported.mimeType });
+  const file = new File([blob], fileName, { type: supported.baseMimeType });
   return {
     file,
     blob,
-    mimeType: supported.mimeType,
+    mimeType: supported.baseMimeType,
     isVideo: true,
   };
 }
@@ -218,22 +255,36 @@ export function triggerBlobDownload(blob: Blob, fileName: string) {
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 5000);
 }
 
-export type NativeShareOutcome = "shared" | "cancelled" | "unsupported";
+export type NativeShareOutcome = "shared" | "cancelled" | "gesture_expired" | "unsupported";
 export type MobilePlatform = "ios" | "android" | "desktop";
 export type InstagramDestination = "story" | "feed";
 export type InstagramShareOutcome =
   | "shared"
+  | "ios_shared"
+  | "ios_cancelled"
+  | "ios_manual"
+  | "android_fallback"
+  | "gesture_expired"
   | "cancelled"
-  | "opened_instagram"
-  | "downloaded_desktop";
+  | "downloaded_desktop"
+  | "unsupported_video_format";
 
-export function detectMobilePlatform(userAgent?: string): MobilePlatform {
+export interface InstagramShareResult {
+  outcome: InstagramShareOutcome;
+  platform: MobilePlatform;
+  deepLink: string | null;
+}
+
+export function detectMobilePlatform(userAgent?: string, maxTouchPoints?: number): MobilePlatform {
   const ua = userAgent ?? (typeof navigator !== "undefined" ? navigator.userAgent : "");
+  const touchPoints =
+    maxTouchPoints ?? (typeof navigator !== "undefined" ? navigator.maxTouchPoints ?? 0 : 0);
   if (/android/i.test(ua)) return "android";
   if (/iphone|ipad|ipod/i.test(ua)) return "ios";
+  if (/macintosh/i.test(ua) && touchPoints > 1) return "ios";
   return "desktop";
 }
 
@@ -248,9 +299,9 @@ export function buildInstagramDeepLink(
     return "instagram://camera";
   }
   if (platform === "android") {
-    return "intent://story-camera#Intent;scheme=instagram;package=com.instagram.android;S.browser_fallback_url=https%3A%2F%2Fwww.instagram.com%2F;end";
+    return "intent://story-camera/#Intent;scheme=instagram;package=com.instagram.android;S.browser_fallback_url=https%3A%2F%2Fwww.instagram.com%2F;end";
   }
-  return "instagram-stories://share";
+  return "instagram://story-camera";
 }
 
 export function buildInstagramStoriesDeepLink(platform: "ios" | "android"): string {
@@ -261,64 +312,153 @@ export function buildInstagramFeedDeepLink(platform: "ios" | "android"): string 
   return buildInstagramDeepLink(platform, "feed");
 }
 
+export function canShareFileNatively(file: File): boolean {
+  if (typeof navigator === "undefined" || typeof navigator.share !== "function") {
+    return false;
+  }
+  if (typeof navigator.canShare !== "function") {
+    return false;
+  }
+  try {
+    return navigator.canShare({ files: [file] });
+  } catch {
+    return false;
+  }
+}
+
 export async function shareFileOnlyNatively(file: File): Promise<NativeShareOutcome> {
   if (typeof navigator === "undefined" || typeof navigator.share !== "function") {
     return "unsupported";
   }
-  if (typeof navigator.canShare === "function" && !navigator.canShare({ files: [file] })) {
-    return "unsupported";
+  if (typeof navigator.canShare === "function") {
+    let supported = false;
+    try {
+      supported = navigator.canShare({ files: [file] });
+    } catch {
+      supported = false;
+    }
+    if (!supported) {
+      return "unsupported";
+    }
   }
   try {
     await navigator.share({ files: [file] });
     return "shared";
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") {
+    const name = getErrorName(error);
+    if (name === "AbortError") {
       return "cancelled";
     }
+    if (name === "NotAllowedError") {
+      return "gesture_expired";
+    }
     return "unsupported";
+  }
+}
+
+export function canCopyImageToClipboard(): boolean {
+  return (
+    typeof navigator !== "undefined" &&
+    Boolean(navigator.clipboard) &&
+    typeof navigator.clipboard.write === "function" &&
+    typeof ClipboardItem !== "undefined"
+  );
+}
+
+async function convertImageBlobToPng(blob: Blob): Promise<Blob> {
+  if (normalizeBaseMimeType(blob.type) === "image/png") {
+    return blob;
+  }
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Falha ao converter imagem para cópia."));
+      el.src = objectUrl;
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth || img.width;
+    canvas.height = img.naturalHeight || img.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      throw new Error("Canvas 2D indisponível.");
+    }
+    ctx.drawImage(img, 0, 0);
+    const pngBlob = await canvasToBlob(canvas, "image/png");
+    if (!pngBlob) {
+      throw new Error("Falha ao gerar PNG para cópia.");
+    }
+    return pngBlob;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export async function copyImageFileToClipboard(file: File): Promise<boolean> {
+  if (!canCopyImageToClipboard()) {
+    return false;
+  }
+  const baseMime = normalizeBaseMimeType(file.type, "image/jpeg");
+  if (!baseMime.startsWith("image/")) {
+    return false;
+  }
+  try {
+    const item =
+      baseMime === "image/png"
+        ? new ClipboardItem({ "image/png": file })
+        : new ClipboardItem({ "image/png": convertImageBlobToPng(file) });
+    await navigator.clipboard.write([item]);
+    return true;
+  } catch {
+    return false;
   }
 }
 
 export async function shareToInstagram(
   file: File,
   destination: InstagramDestination
-): Promise<InstagramShareOutcome> {
-  const nativeOutcome = await shareFileOnlyNatively(file);
-  if (nativeOutcome === "shared" || nativeOutcome === "cancelled") {
-    return nativeOutcome;
+): Promise<InstagramShareResult> {
+  const platform = detectMobilePlatform();
+  const deepLink =
+    platform === "desktop"
+      ? destination === "feed"
+        ? "https://www.instagram.com/"
+        : null
+      : buildInstagramDeepLink(platform, destination);
+
+  if (normalizeBaseMimeType(file.type, "") === "video/webm") {
+    return { outcome: "unsupported_video_format", platform, deepLink };
   }
+
+  if (platform === "desktop") {
+    triggerBlobDownload(file, file.name);
+    return { outcome: "downloaded_desktop", platform, deepLink };
+  }
+
+  const nativeOutcome = await shareFileOnlyNatively(file);
+  if (nativeOutcome === "gesture_expired") {
+    return { outcome: "gesture_expired", platform, deepLink };
+  }
+
+  if (platform === "ios") {
+    if (nativeOutcome === "shared") return { outcome: "ios_shared", platform, deepLink };
+    if (nativeOutcome === "cancelled") return { outcome: "ios_cancelled", platform, deepLink };
+    return { outcome: "ios_manual", platform, deepLink };
+  }
+
+  if (nativeOutcome === "shared") return { outcome: "shared", platform, deepLink };
+  if (nativeOutcome === "cancelled") return { outcome: "cancelled", platform, deepLink };
 
   triggerBlobDownload(file, file.name);
-  const platform = detectMobilePlatform();
-
-  if (
-    file.type === "image/png" &&
-    typeof navigator !== "undefined" &&
-    navigator.clipboard &&
-    typeof navigator.clipboard.write === "function" &&
-    typeof ClipboardItem !== "undefined"
-  ) {
-    try {
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": file })]);
-    } catch {
-      void 0;
-    }
-  }
-
-  if (platform === "ios" || platform === "android") {
-    window.location.href = buildInstagramDeepLink(platform, destination);
-    return "opened_instagram";
-  }
-
-  window.open("https://www.instagram.com/", "_blank", "noopener,noreferrer");
-  return "downloaded_desktop";
+  return { outcome: "android_fallback", platform, deepLink };
 }
 
-export async function shareToInstagramStories(file: File): Promise<InstagramShareOutcome> {
+export async function shareToInstagramStories(file: File): Promise<InstagramShareResult> {
   return shareToInstagram(file, "story");
 }
 
-export async function shareToInstagramFeed(file: File): Promise<InstagramShareOutcome> {
+export async function shareToInstagramFeed(file: File): Promise<InstagramShareResult> {
   return shareToInstagram(file, "feed");
 }
 
@@ -330,15 +470,27 @@ export async function shareFileNatively(
   if (typeof navigator === "undefined" || typeof navigator.share !== "function") {
     return "unsupported";
   }
-  if (typeof navigator.canShare === "function" && !navigator.canShare({ files: [file] })) {
-    return "unsupported";
+  if (typeof navigator.canShare === "function") {
+    let supported = false;
+    try {
+      supported = navigator.canShare({ files: [file] });
+    } catch {
+      supported = false;
+    }
+    if (!supported) {
+      return "unsupported";
+    }
   }
   try {
     await navigator.share({ files: [file], title, text });
     return "shared";
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") {
+    const name = getErrorName(error);
+    if (name === "AbortError") {
       return "cancelled";
+    }
+    if (name === "NotAllowedError") {
+      return "gesture_expired";
     }
     return "unsupported";
   }
@@ -350,6 +502,5 @@ export async function fetchOriginalPhotoFile(url: string, fileName: string): Pro
     throw new Error(`Não foi possível carregar a foto (${response.status})`);
   }
   const blob = await response.blob();
-  const mime = blob.type || "image/jpeg";
-  return new File([blob], fileName, { type: mime });
+  return createNormalizedPhotoFile(blob, fileName);
 }

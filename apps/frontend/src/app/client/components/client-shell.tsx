@@ -43,7 +43,7 @@ export function ClientShell({ tenant, theme, children }: ClientShellProps) {
           <div className="flex items-center gap-3 min-w-0">
             <a
               href={hubUrl}
-              title="Euaki"
+              title="euaki"
               onMouseEnter={() => prefetchOrigin(hubUrl)}
               onClick={(event) => navigateWithTransition(event, hubUrl, "#F7F8FA")}
               className="inline-flex items-center gap-2 shrink-0 hover:opacity-75 transition-opacity"
@@ -165,7 +165,7 @@ export function ClientShell({ tenant, theme, children }: ClientShellProps) {
               style={{ color: theme.inkMuted }}
             >
               <EuakiMark size={16} />
-              <strong style={{ color: theme.ink }}>Euaki</strong>
+              <strong style={{ color: theme.ink }}>euaki</strong>
             </a>
           </div>
         </div>

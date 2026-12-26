@@ -34,7 +34,7 @@ export function HubHero({ searchQuery, onSearchChange, quickTerms }: HubHeroProp
         <div className="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 shadow-[0_2px_10px_-4px_rgba(15,17,21,0.1)]">
           <EuakiMark size={20} />
           <span className="text-xs font-semibold tracking-[-0.01em] text-[#0F1115]">
-            Euaki
+            euaki
           </span>
         </div>
 

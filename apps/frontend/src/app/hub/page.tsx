@@ -46,7 +46,7 @@ export default function HubPage() {
   }, []);
 
   useEffect(() => {
-    document.title = "Euaki";
+    document.title = "euaki";
     const hasCache = readCachedHubClients() !== null;
     void loadClients(hasCache);
   }, [loadClients]);

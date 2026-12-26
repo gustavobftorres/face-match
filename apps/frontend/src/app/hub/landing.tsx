@@ -70,7 +70,7 @@ const AUTO_ADVANCE_MS = 4600;
 const STEPS = [
   {
     title: "Encontre seu evento",
-    text: "Abra a Euaki e procure a festa, o show ou a corrida de que você participou. Toque no evento para abrir o álbum.",
+    text: "Abra a euaki e procure a festa, o show ou a corrida de que você participou. Toque no evento para abrir o álbum.",
   },
   {
     title: "Tire uma selfie",
@@ -78,7 +78,7 @@ const STEPS = [
   },
   {
     title: "Veja suas fotos",
-    text: "Em segundos, a Euaki reúne as fotos em que você aparece. Escolha as favoritas e baixe direto no celular.",
+    text: "Em segundos, a euaki reúne as fotos em que você aparece. Escolha as favoritas e baixe direto no celular.",
   },
 ] as const;
 
@@ -168,7 +168,7 @@ const GROUP_FACES: readonly GroupFace[] = [
 
 const EMAIL = "contact@euaki.app";
 const MESSAGE =
-  "Oi, Euaki! Quero uma proposta para o meu evento.\n\nTipo de evento: \nData: \nPúblico estimado: \n";
+  "Oi, euaki! Quero uma proposta para o meu evento.\n\nTipo de evento: \nData: \nPúblico estimado: \n";
 const MAILTO = `mailto:${EMAIL}?subject=${encodeURIComponent("Proposta para meu evento")}&body=${encodeURIComponent(MESSAGE)}`;
 
 let hubChunkPreloaded = false;
@@ -217,7 +217,7 @@ function Brand() {
   return (
     <Link className="eu-brand" to="/" onClick={() => window.scrollTo({ top: 0 })}>
       <EuakiMark size={26} />
-      <span>Euaki</span>
+      <span>euaki</span>
     </Link>
   );
 }
@@ -259,9 +259,8 @@ function FocusReticle({
 function ShutterOverlay() {
   return (
     <div className="eu-shutter" aria-hidden="true">
-      <div className="eu-shutter-veil" />
       <svg className="eu-aperture" viewBox="0 0 512 512" fill="none">
-        <path fillRule="evenodd" clipRule="evenodd" d={EUAKI_MONOGRAM_PATH} fill="#f7f8fa" />
+        <path fillRule="evenodd" clipRule="evenodd" d={EUAKI_MONOGRAM_PATH} fill="#0f1115" />
         <path className="eu-spark" d={EUAKI_FLASH_PATH} fill="#f5c518" />
       </svg>
       <div className="eu-shutter-flash" />
@@ -272,7 +271,11 @@ function ShutterOverlay() {
 function PhotoStage() {
   const reduced = prefersReducedMotion();
   const [slide, setSlide] = useState({ current: 0, previous: null as number | null, dir: 1, seq: 0 });
-  const [stage, setStage] = useState<"idle" | "intro" | "ready">(reduced ? "ready" : "idle");
+  const [stage, setStage] = useState<"idle" | "intro" | "ready">(() => {
+    if (reduced) return "ready";
+    if (typeof window !== "undefined" && window.innerWidth > 780) return "intro";
+    return "idle";
+  });
   const [take, setTake] = useState(0);
   const [pulse, setPulse] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -302,7 +305,7 @@ function PhotoStage() {
 
   useEffect(() => {
     if (stage !== "intro") return;
-    const timer = window.setTimeout(() => setStage("ready"), 860);
+    const timer = window.setTimeout(() => setStage("ready"), 1680);
     return () => window.clearTimeout(timer);
   }, [stage, take]);
 
@@ -354,7 +357,7 @@ function PhotoStage() {
     const viewport = viewportRef.current;
     if (!viewport) return;
     viewport.removeAttribute("data-dragging");
-    viewport.style.setProperty("--drag-x", "0px");
+    viewport.style.setProperty("--drag", "0");
   };
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -372,7 +375,7 @@ function PhotoStage() {
     const deltaX = event.clientX - dragRef.current.startX;
     dragRef.current.deltaX = deltaX;
     const clamped = Math.max(-110, Math.min(110, deltaX));
-    event.currentTarget.style.setProperty("--drag-x", `${clamped}px`);
+    event.currentTarget.style.setProperty("--drag", String(clamped));
   };
 
   const finishDrag = (event: PointerEvent<HTMLDivElement>, cancelled: boolean) => {
@@ -414,27 +417,33 @@ function PhotoStage() {
         }
       }}
     >
-      <div className="eu-frame">
-        <div
-          ref={viewportRef}
-          className="eu-viewport"
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={(event) => finishDrag(event, false)}
-          onPointerCancel={(event) => finishDrag(event, true)}
-        >
-          {PHOTOS.map(({ file, alt, x, y, width }, index) => {
-            const isActive = index === slide.current;
-            const isPrevious = index === slide.previous && slide.seq > 0;
-            const slideClass = isActive
-              ? slide.seq > 0
-                ? "eu-slide is-active is-entering"
-                : "eu-slide is-active"
-              : isPrevious
-                ? "eu-slide is-leaving"
-                : "eu-slide";
-            return (
-              <div key={file} className={slideClass} aria-hidden={!isActive}>
+      <div
+        ref={viewportRef}
+        className="eu-stack"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={(event) => finishDrag(event, false)}
+        onPointerCancel={(event) => finishDrag(event, true)}
+      >
+        {stage === "intro" && <ShutterOverlay key={take} />}
+        {PHOTOS.map(({ file, alt, x, y, width }, index) => {
+          const position = (index - slide.current + PHOTOS.length) % PHOTOS.length;
+          const isActive = position === 0;
+          return (
+            <div
+              key={file}
+              className={`eu-print print-${position}`}
+              aria-hidden={!isActive}
+              onClick={
+                isActive
+                  ? undefined
+                  : (event) => {
+                      event.stopPropagation();
+                      goTo(index, position === 1 ? 1 : -1);
+                    }
+              }
+            >
+              <div className="eu-print-media">
                 <img
                   src={`/${file}.webp`}
                   alt={alt}
@@ -446,11 +455,15 @@ function PhotoStage() {
                 />
                 {isActive && (
                   <>
-                    {stage === "ready" && slide.seq > 0 && (
-                      <div key={`scan-${slide.seq}`} className="eu-scan-beam" aria-hidden="true" />
+                    {(stage === "intro" || slide.seq > 0) && (
+                      <div
+                        key={`scan-${stage}-${take}-${slide.seq}`}
+                        className="eu-scan-beam"
+                        aria-hidden="true"
+                      />
                     )}
                     <FocusReticle
-                      key={`reticle-${slide.seq}`}
+                      key={`reticle-${stage}-${take}-${slide.seq}`}
                       x={x}
                       y={y}
                       width={width}
@@ -460,94 +473,56 @@ function PhotoStage() {
                   </>
                 )}
               </div>
-            );
-          })}
+            </div>
+          );
+        })}
 
-          <button
-            type="button"
-            className={activePhoto.matchesSelfie ? "eu-match is-visible" : "eu-match"}
-            aria-label="Destacar rosto correspondente à selfie"
-            aria-hidden={!activePhoto.matchesSelfie}
-            tabIndex={activePhoto.matchesSelfie ? 0 : -1}
-            onMouseEnter={() => setPulse((value) => value + 1)}
-            onClick={(event) => {
-              event.stopPropagation();
-              setPulse((value) => value + 1);
-            }}
-          >
-            <img
-              src="/selfie.webp"
-              alt="Selfie da participante"
-              width={620}
-              height={620}
-              decoding="async"
-              draggable={false}
-            />
-            <span aria-hidden="true">
-              <Check size={11} strokeWidth={3} />
-            </span>
-          </button>
+        <button
+          type="button"
+          className={activePhoto.matchesSelfie ? "eu-match is-visible" : "eu-match"}
+          aria-label="Destacar rosto correspondente à selfie"
+          aria-hidden={!activePhoto.matchesSelfie}
+          tabIndex={activePhoto.matchesSelfie ? 0 : -1}
+          onMouseEnter={() => setPulse((value) => value + 1)}
+          onClick={(event) => {
+            event.stopPropagation();
+            setPulse((value) => value + 1);
+          }}
+        >
+          <img
+            src="/selfie.webp"
+            alt="Selfie da participante"
+            width={620}
+            height={620}
+            decoding="async"
+            draggable={false}
+          />
+          <span aria-hidden="true">
+            <Check size={14} strokeWidth={3} />
+          </span>
+        </button>
+      </div>
 
-          {stage === "intro" && <ShutterOverlay key={take} />}
-        </div>
-
-        <div className="eu-bar">
-          <div className="eu-strip" role="tablist" aria-label="Selecionar foto de exemplo">
-            {PHOTOS.map(({ file, alt }, index) => {
-              const isSelected = index === slide.current;
-              return (
-                <button
-                  key={file}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  aria-label={`Ver foto 0${index + 1}: ${alt}`}
-                  className={isSelected ? "eu-thumb is-active" : "eu-thumb"}
-                  onClick={() => goTo(index)}
-                >
-                  <img
-                    src={`/${file}.webp`}
-                    alt=""
-                    width={620}
-                    height={620}
-                    decoding="async"
-                    draggable={false}
-                  />
-                  {isSelected && stage === "ready" && !reduced && (
-                    <span
-                      key={slide.seq}
-                      className="eu-thumb-progress"
-                      style={{ "--auto-ms": `${AUTO_ADVANCE_MS}ms` } as CSSProperties}
-                      aria-hidden="true"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="eu-controls">
-            <span className="eu-counter" aria-live="polite" aria-atomic="true">
-              0{slide.current + 1} <span>/ 0{PHOTOS.length}</span>
-              <span className="sr-only">{activePhoto.alt}</span>
-            </span>
-            <button type="button" aria-label="Foto anterior" onClick={() => move(-1)}>
-              <ArrowLeft size={15} />
-            </button>
-            <button type="button" aria-label="Próxima foto" onClick={() => move(1)}>
-              <ArrowRight size={15} />
-            </button>
-            <button
-              type="button"
-              className="eu-replay"
-              aria-label="Repetir animação"
-              title="Repetir animação"
-              onClick={replay}
-            >
-              <RotateCcw size={14} />
-            </button>
-          </div>
-        </div>
+      <div className="eu-controls">
+        <button type="button" aria-label="Foto anterior" onClick={() => move(-1)}>
+          <ArrowLeft size={18} />
+        </button>
+        <span className="eu-counter" aria-live="polite" aria-atomic="true">
+          0{slide.current + 1} <span>/ 0{PHOTOS.length}</span>
+          <span className="sr-only">{activePhoto.alt}</span>
+        </span>
+        <button type="button" aria-label="Próxima foto" onClick={() => move(1)}>
+          <ArrowRight size={18} />
+        </button>
+        <button
+          type="button"
+          className="eu-replay"
+          aria-label="Repetir animação"
+          title="Repetir animação"
+          onClick={replay}
+        >
+          <RotateCcw size={16} />
+        </button>
       </div>
     </div>
   );
@@ -765,7 +740,7 @@ export default function LandingPage() {
 
   return (
     <div className="eu">
-      <title>Euaki | Encontre suas fotos com uma selfie</title>
+      <title>euaki | Encontre suas fotos com uma selfie</title>
 
       <header className={scrolled ? "eu-header is-scrolled" : "eu-header"}>
         <div className="eu-wrap eu-header-inner">
@@ -963,7 +938,7 @@ export default function LandingPage() {
               </div>
             </div>
             <p className="eu-proof-text">
-              <span>Uma selfie.</span> <strong>Olha Euaki!</strong>
+              <span>Uma selfie.</span> <strong>Olha euaki!</strong>
             </p>
           </div>
         </div>

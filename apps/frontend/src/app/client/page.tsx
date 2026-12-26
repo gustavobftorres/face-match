@@ -143,7 +143,7 @@ export default function ClientHubPage() {
 
   useEffect(() => {
     if (!tenant) return;
-    document.title = selectedEvent ? `${selectedEvent.name} · ${tenant.name} · Euaki` : `${tenant.name} · Euaki`;
+    document.title = selectedEvent ? `${selectedEvent.name} · ${tenant.name} · euaki` : `${tenant.name} · euaki`;
   }, [tenant, selectedEvent]);
 
   useEffect(() => {

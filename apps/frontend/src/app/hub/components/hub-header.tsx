@@ -41,7 +41,7 @@ export function HubHeader({ searchQuery = "", onSearchChange }: HubHeaderProps) 
           className="inline-flex items-center gap-2.5 text-[#0F1115] hover:opacity-80 transition-opacity shrink-0"
         >
           <EuakiMark size={26} />
-          <span className="text-sm font-semibold tracking-[-0.02em]">Euaki</span>
+          <span className="text-sm font-semibold tracking-[-0.02em]">euaki</span>
         </Link>
 
         {isSignup ? (

@@ -21,7 +21,7 @@ export function HubFooter() {
           <div className="space-y-1">
             <Link to="/" className="inline-flex items-center gap-2 text-[#0F1115] hover:opacity-80 transition-opacity">
               <EuakiMark size={24} />
-              <span className="text-sm font-semibold tracking-[-0.02em]">Euaki</span>
+              <span className="text-sm font-semibold tracking-[-0.02em]">euaki</span>
             </Link>
             <p className="text-xs text-[#5C6470]">Encontre suas fotos em segundos.</p>
           </div>
@@ -47,7 +47,7 @@ export function HubFooter() {
         </div>
 
         <div className="pt-4 border-t border-zinc-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-[#5C6470]">
-          <span>© {currentYear} Euaki</span>
+          <span>© {currentYear} euaki</span>
           <span>Florianópolis, SC</span>
         </div>
       </div>

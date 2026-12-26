@@ -1,7 +1,7 @@
 # hub
 
 ## Purpose
-Root-domain Euaki Business Hub displaying listed clients and published albums in Euaki's own clean, neutral gallery/marketplace identity (`#F7F8FA` / `#FFFFFF` / `#0F1115` / `#FF4D1C`), completely distinct from Siqui's retro branding so each client's logo and colors stand out on their own.
+Root-domain Euaki Business Hub displaying listed clients and published albums in Euaki's own clean, neutral gallery/marketplace identity (`#F7F8FA` / `#FFFFFF` / `#0F1115` / `#F5C518`), completely distinct from Siqui's retro branding so each client's logo and colors stand out on their own.
 
 ## Internal Architecture
 - `hub-clients-cache.ts`: Shared `sessionStorage` stale-while-revalidate cache (`fm_hub_clients_v1`), deterministic sorting, and in-flight request deduplication for `GET /api/v1/hub/clients`, shared between `/` and `/app`.

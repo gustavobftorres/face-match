@@ -1834,34 +1834,34 @@
   @keyframes eu-aperture-turn {
     0% {
       opacity: 0;
-      transform: scale(0.8) rotate(-32deg);
+      transform: scale(0.78) rotate(-14deg);
     }
-    24% {
+    28% {
       opacity: 1;
       transform: scale(1) rotate(0deg);
     }
     64% {
       opacity: 1;
-      transform: scale(0.92) rotate(175deg);
+      transform: scale(1.03) rotate(2deg);
     }
     100% {
       opacity: 0;
-      transform: scale(0.5) rotate(240deg);
+      transform: scale(0.86) rotate(6deg);
     }
   }
 
   @keyframes eu-spark-snap {
     0%,
-    42% {
-      transform: scale(1);
+    38% {
+      transform: scale(1) rotate(0deg);
       opacity: 1;
     }
     70% {
-      transform: scale(1.55);
+      transform: scale(1.85) rotate(22deg);
       opacity: 1;
     }
     100% {
-      transform: scale(2.6);
+      transform: scale(4.2) rotate(45deg);
       opacity: 0;
     }
   }

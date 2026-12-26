@@ -4,8 +4,11 @@ import { getClientStaticLogoPath } from "@/lib/host";
 import { ClientThemeConfig } from "@/themes/types";
 import { DaisyMark, WaveHorizon } from "@/components/theme/theme-motifs";
 
-export const EUAKI_BLADE_PATH =
-  "M447 145 C363 48 193 58 116 147 C32 247 93 370 256 370 C355 370 405 256 339 180 C457 236 421 412 256 412 C105 412 2 309 47 181 C111 -8 355 -11 447 145Z";
+export const EUAKI_MONOGRAM_PATH =
+  "M445.6 259.6C446.3 136.0 361.1 38.7 256 38.7C150.9 38.7 65.7 136.0 65.7 256C65.7 376.0 150.9 473.3 256 473.3C335.5 473.3 398.0 443.4 437.0 396.6L389.5 329.8C339.8 381.0 239.0 392.3 194.9 334.8Z M256.0 84.9Q236.8 168.7 153.1 187.8Q236.8 207.0 256.0 290.8Q275.2 207.0 358.9 187.8Q275.2 168.7 256.0 84.9Z";
+
+export const EUAKI_FLASH_PATH =
+  "M256.0 129.6Q267.1 176.8 314.2 187.8Q267.1 198.9 256.0 246.1Q244.9 198.9 197.8 187.8Q244.9 176.8 256.0 129.6Z";
 
 export function EuakiMark({ size = 28, className = "" }: { size?: number; className?: string }) {
   return (
@@ -13,14 +16,13 @@ export function EuakiMark({ size = 28, className = "" }: { size?: number; classN
       viewBox="0 0 512 512"
       width={size}
       height={size}
-      fill="#25211f"
+      fill="none"
       aria-hidden="true"
       className={`shrink-0 select-none ${className}`}
       style={{ width: size, height: size }}
     >
-      <path d={EUAKI_BLADE_PATH} />
-      <path d={EUAKI_BLADE_PATH} transform="rotate(180 256 256)" />
-      <circle cx="301" cy="211" r="24" fill="#ff4d1c" />
+      <path fillRule="evenodd" clipRule="evenodd" d={EUAKI_MONOGRAM_PATH} fill="#0F1115" />
+      <path d={EUAKI_FLASH_PATH} fill="#F5C518" />
     </svg>
   );
 }

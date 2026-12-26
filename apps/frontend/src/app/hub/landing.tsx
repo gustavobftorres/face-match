@@ -22,7 +22,7 @@ import {
   X,
 } from "lucide-react";
 import type { HubClient } from "@/lib/tenant-api";
-import { EUAKI_BLADE_PATH, ClientLogo, EuakiMark } from "@/themes/brand-marks";
+import { EUAKI_FLASH_PATH, EUAKI_MONOGRAM_PATH, ClientLogo, EuakiMark } from "@/themes/brand-marks";
 import { resolveClientTheme } from "@/themes/registry";
 import { navigateWithTransition, prefetchOrigin } from "@/components/layout/domain-transition";
 import { loadHubClients, readCachedHubClients } from "./hub-clients-cache";
@@ -260,10 +260,9 @@ function ShutterOverlay() {
   return (
     <div className="eu-shutter" aria-hidden="true">
       <div className="eu-shutter-veil" />
-      <svg className="eu-aperture" viewBox="0 0 512 512" fill="#f7f8fa">
-        <path d={EUAKI_BLADE_PATH} />
-        <path d={EUAKI_BLADE_PATH} transform="rotate(180 256 256)" />
-        <circle className="eu-spark" cx="301" cy="211" r="24" fill="#f5c518" />
+      <svg className="eu-aperture" viewBox="0 0 512 512" fill="none">
+        <path fillRule="evenodd" clipRule="evenodd" d={EUAKI_MONOGRAM_PATH} fill="#f7f8fa" />
+        <path className="eu-spark" d={EUAKI_FLASH_PATH} fill="#f5c518" />
       </svg>
       <div className="eu-shutter-flash" />
     </div>

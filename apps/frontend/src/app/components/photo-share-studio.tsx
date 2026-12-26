@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Check,
+  Copy,
   Download,
+  ExternalLink,
   Film,
   Grid,
   Image as ImageIcon,
@@ -9,21 +12,29 @@ import {
   MessageCircle,
   Pause,
   Play,
+  Share2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { getClientStaticLogoPath } from "@/lib/host";
 import { Tenant } from "@/lib/tenant-api";
 import { ClientThemeConfig } from "@/themes/types";
 import {
+  canCopyImageToClipboard,
+  canShareFileNatively,
+  copyImageFileToClipboard,
+  createNormalizedPhotoFile,
+  detectMobilePlatform,
   exportAnimatedVideo,
   exportStylizedPhoto,
   fetchOriginalPhotoFile,
-  isVideoExportSupported,
+  getSupportedVideoInfo,
+  InstagramDestination,
   loadCanvasImage,
   loadOptionalCanvasImage,
   shareFileNatively,
-  shareToInstagramFeed,
-  shareToInstagramStories,
+  shareFileOnlyNatively,
+  shareToInstagram,
   triggerBlobDownload,
 } from "@/lib/share-studio/export";
 import {
@@ -47,6 +58,23 @@ interface PhotoShareStudioProps {
 
 type ShareAction = "story" | "feed" | "whatsapp" | "download";
 
+type ShareHandoffKind =
+  | "ready_to_share"
+  | "ios_guide"
+  | "ios_manual"
+  | "android_fallback"
+  | "desktop_guide"
+  | "webm_notice";
+
+interface ShareHandoffState {
+  kind: ShareHandoffKind;
+  action: ShareAction;
+  destination: InstagramDestination;
+  result: ShareExportResult;
+  deepLink: string | null;
+  savedHint?: boolean;
+}
+
 export function PhotoShareStudio({
   photoUrl,
   fileName = "foto.jpg",
@@ -58,6 +86,7 @@ export function PhotoShareStudio({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const originalFileRef = useRef<File | null>(null);
   const preparedByFormatRef = useRef<Partial<Record<ShareAspectRatio, ShareExportResult>>>({});
+  const preparedVideoRef = useRef<Partial<Record<string, ShareExportResult>>>({});
 
   const [format, setFormat] = useState<ShareAspectRatio>(profile.defaultFormat);
   const [selectedFrameId, setSelectedFrameId] = useState<string>(NO_FRAME_ID);
@@ -65,12 +94,17 @@ export function PhotoShareStudio({
   const [isPlaying, setIsPlaying] = useState(true);
   const [photoImg, setPhotoImg] = useState<HTMLImageElement | null>(null);
   const [logoImg, setLogoImg] = useState<HTMLImageElement | null>(null);
+  const [preparedPreviewUrl, setPreparedPreviewUrl] = useState<string | null>(null);
   const [loadingAssets, setLoadingAssets] = useState(true);
   const [assetError, setAssetError] = useState<string | null>(null);
   const [exportingAction, setExportingAction] = useState<ShareAction | null>(null);
   const [videoProgress, setVideoProgress] = useState<number>(0);
+  const [handoff, setHandoff] = useState<ShareHandoffState | null>(null);
+  const [copiedFeedback, setCopiedFeedback] = useState(false);
 
-  const videoSupported = useMemo(() => isVideoExportSupported(), []);
+  const videoInfo = useMemo(() => getSupportedVideoInfo(), []);
+  const videoSupported = Boolean(videoInfo);
+  const canCopyImage = useMemo(() => canCopyImageToClipboard(), []);
   const hasBrandFrames = profile.presets.length > 0;
   const isNormalPhoto = selectedFrameId === NO_FRAME_ID || !hasBrandFrames;
   const activePreset = useMemo(
@@ -78,6 +112,7 @@ export function PhotoShareStudio({
     [isNormalPhoto, profile.presets, selectedFrameId]
   );
   const formatSpec = useMemo(() => getShareFormat(format), [format]);
+  const showCanvas = !isNormalPhoto && (mediaMode === "video" || !preparedPreviewUrl);
 
   useEffect(() => {
     let cancelled = false;
@@ -87,14 +122,16 @@ export function PhotoShareStudio({
     const loadAssets = async () => {
       setLoadingAssets(true);
       setAssetError(null);
+      setHandoff(null);
+      setCopiedFeedback(false);
       originalFileRef.current = null;
       preparedByFormatRef.current = {};
+      preparedVideoRef.current = {};
       try {
         const logoUrl = tenant?.branding.logo_url || getClientStaticLogoPath(tenant?.slug || profile.key);
-        const [loadedPhoto, loadedLogo, originalFile] = await Promise.all([
+        const [loadedPhoto, loadedLogo] = await Promise.all([
           loadCanvasImage(photoUrl),
           loadOptionalCanvasImage(logoUrl),
-          fetchOriginalPhotoFile(photoUrl, fileName).catch(() => null),
         ]);
         if (cancelled) {
           loadedPhoto.revoke();
@@ -103,7 +140,7 @@ export function PhotoShareStudio({
         }
         revokePhoto = loadedPhoto.revoke;
         revokeLogo = loadedLogo?.revoke;
-        originalFileRef.current = originalFile;
+        originalFileRef.current = createNormalizedPhotoFile(loadedPhoto.blob, fileName);
         setPhotoImg(loadedPhoto.image);
         setLogoImg(loadedLogo?.image ?? null);
       } catch (error) {
@@ -124,6 +161,7 @@ export function PhotoShareStudio({
   }, [photoUrl, fileName, tenant?.branding.logo_url, tenant?.slug, profile.key]);
 
   useEffect(() => {
+    if (!showCanvas) return;
     const canvas = canvasRef.current;
     if (!canvas || !photoImg || !activePreset) return;
     const ctx = canvas.getContext("2d");
@@ -164,12 +202,14 @@ export function PhotoShareStudio({
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [photoImg, logoImg, activePreset, formatSpec, mediaMode, isPlaying, theme, profile, eventName]);
+  }, [showCanvas, photoImg, logoImg, activePreset, formatSpec, mediaMode, isPlaying, theme, profile, eventName]);
 
   useEffect(() => {
     preparedByFormatRef.current = {};
+    setPreparedPreviewUrl(null);
     if (!photoImg || !activePreset || mediaMode !== "photo") return;
     let cancelled = false;
+    let previewObjectUrl: string | null = null;
     const secondaryFormat: ShareAspectRatio = format === "story" ? "portrait" : "story";
 
     const prepareFor = (targetFormat: ShareAspectRatio) =>
@@ -190,29 +230,78 @@ export function PhotoShareStudio({
       .then((res) => {
         if (cancelled) return;
         preparedByFormatRef.current[format] = res;
+        previewObjectUrl = URL.createObjectURL(res.blob);
+        setPreparedPreviewUrl(previewObjectUrl);
         return prepareFor(secondaryFormat).then((other) => {
           if (!cancelled) preparedByFormatRef.current[secondaryFormat] = other;
         });
       })
       .catch(() => {
-        if (!cancelled) preparedByFormatRef.current = {};
+        if (!cancelled) {
+          preparedByFormatRef.current = {};
+          setPreparedPreviewUrl(null);
+        }
       });
 
     return () => {
       cancelled = true;
+      if (previewObjectUrl) {
+        URL.revokeObjectURL(previewObjectUrl);
+      }
     };
   }, [photoImg, logoImg, activePreset, format, mediaMode, theme, tenant?.slug, profile, eventName]);
 
+  const clearHandoff = () => {
+    setHandoff(null);
+    setCopiedFeedback(false);
+  };
+
   const selectFrame = (frameId: string) => {
     setSelectedFrameId(frameId);
+    clearHandoff();
     if (frameId === NO_FRAME_ID) {
       setMediaMode("photo");
     }
   };
 
-  const resolveExportResult = async (targetFormat: ShareAspectRatio): Promise<ShareExportResult> => {
+  const selectFormat = (nextFormat: ShareAspectRatio) => {
+    setFormat(nextFormat);
+    clearHandoff();
+  };
+
+  const selectMediaMode = (nextMode: ShareMediaMode) => {
+    setMediaMode(nextMode);
+    clearHandoff();
+    if (nextMode === "video") {
+      setIsPlaying(true);
+    }
+  };
+
+  const getVideoCacheKey = (targetFormat: ShareAspectRatio) =>
+    `${activePreset?.id ?? NO_FRAME_ID}:${targetFormat}:${eventName}`;
+
+  const getReadyExportSync = (targetFormat: ShareAspectRatio): ShareExportResult | null => {
     if (!activePreset) {
-      const file = originalFileRef.current ?? (await fetchOriginalPhotoFile(photoUrl, fileName));
+      const file = originalFileRef.current;
+      if (!file) return null;
+      return {
+        file,
+        blob: file,
+        mimeType: file.type || "image/jpeg",
+        isVideo: false,
+      };
+    }
+
+    if (mediaMode === "video") {
+      return preparedVideoRef.current[getVideoCacheKey(targetFormat)] ?? null;
+    }
+
+    return preparedByFormatRef.current[targetFormat] ?? null;
+  };
+
+  const generateExportAsync = async (targetFormat: ShareAspectRatio): Promise<ShareExportResult> => {
+    if (!activePreset) {
+      const file = await fetchOriginalPhotoFile(photoUrl, fileName);
       originalFileRef.current = file;
       return {
         file,
@@ -240,78 +329,257 @@ export function PhotoShareStudio({
     };
 
     if (mediaMode === "video") {
-      return exportAnimatedVideo(exportParams, (pct) => setVideoProgress(pct));
+      const videoResult = await exportAnimatedVideo(exportParams, (pct) => setVideoProgress(pct));
+      preparedVideoRef.current[getVideoCacheKey(targetFormat)] = videoResult;
+      return videoResult;
     }
 
-    return preparedByFormatRef.current[targetFormat] ?? (await exportStylizedPhoto(exportParams));
+    const photoResult = await exportStylizedPhoto(exportParams);
+    preparedByFormatRef.current[targetFormat] = photoResult;
+    return photoResult;
   };
 
-  const handleAction = async (action: ShareAction) => {
-    if (exportingAction) return;
-    setExportingAction(action);
-    setVideoProgress(0);
-    try {
-      const targetFormat: ShareAspectRatio =
-        action === "story" ? "story" : action === "feed" ? "portrait" : format;
-      const result = await resolveExportResult(targetFormat);
+  const dispatchReadyShare = async (action: ShareAction, result: ShareExportResult) => {
+    if (action === "download") {
+      triggerBlobDownload(result.blob, result.file.name);
+      toast.success(result.isVideo ? "Vídeo salvo!" : "Foto salva!");
+      return;
+    }
 
-      if (action === "download") {
-        triggerBlobDownload(result.blob, result.file.name);
-        toast.success(result.isVideo ? "Vídeo salvo!" : "Foto salva!");
+    if (action === "story" || action === "feed") {
+      const destination: InstagramDestination = action === "story" ? "story" : "feed";
+      const shareResult = await shareToInstagram(result.file, destination);
+
+      if (shareResult.outcome === "shared") {
+        clearHandoff();
+        toast.success(
+          destination === "story"
+            ? "Enviado! Escolha Stories no Instagram."
+            : "Enviado para o Instagram!"
+        );
         return;
       }
 
-      if (action === "story") {
-        const outcome = await shareToInstagramStories(result.file);
-        if (outcome === "shared") {
-          toast.success("Enviado para o compartilhamento!");
-        } else if (outcome === "opened_instagram") {
-          toast.success("Mídia salva! Abrindo Stories do Instagram...");
-        } else if (outcome === "downloaded_desktop") {
-          toast.info("Foto salva e Instagram aberto. No celular, abre direto nos Stories.");
-        }
+      if (shareResult.outcome === "cancelled") {
         return;
       }
 
-      if (action === "feed") {
-        const outcome = await shareToInstagramFeed(result.file);
-        if (outcome === "shared") {
-          toast.success("Enviado para o compartilhamento!");
-        } else if (outcome === "opened_instagram") {
-          toast.success("Mídia salva! Abrindo criação de post no Instagram...");
-        } else if (outcome === "downloaded_desktop") {
-          toast.info("Foto salva e Instagram aberto para criar o post no Feed.");
-        }
+      if (shareResult.outcome === "gesture_expired") {
+        setHandoff({
+          kind: "ready_to_share",
+          action,
+          destination,
+          result,
+          deepLink: shareResult.deepLink,
+        });
         return;
       }
 
-      const pageUrl = typeof window !== "undefined" ? window.location.href : "";
-      const caption = buildShareCaption(profile.brandName, eventName, pageUrl);
+      if (shareResult.outcome === "unsupported_video_format") {
+        setHandoff({
+          kind: "webm_notice",
+          action,
+          destination,
+          result,
+          deepLink: shareResult.deepLink,
+        });
+        return;
+      }
+
+      if (shareResult.outcome === "ios_shared" || shareResult.outcome === "ios_cancelled") {
+        setHandoff({
+          kind: "ios_guide",
+          action,
+          destination,
+          result,
+          deepLink: shareResult.deepLink,
+          savedHint: shareResult.outcome === "ios_shared",
+        });
+        return;
+      }
+
+      if (shareResult.outcome === "ios_manual") {
+        setHandoff({
+          kind: "ios_manual",
+          action,
+          destination,
+          result,
+          deepLink: shareResult.deepLink,
+        });
+        return;
+      }
+
+      if (shareResult.outcome === "android_fallback") {
+        setHandoff({
+          kind: "android_fallback",
+          action,
+          destination,
+          result,
+          deepLink: shareResult.deepLink,
+        });
+        toast.success("Mídia salva na galeria!");
+        return;
+      }
+
+      setHandoff({
+        kind: "desktop_guide",
+        action,
+        destination,
+        result,
+        deepLink: shareResult.deepLink,
+      });
+      toast.info(
+        destination === "story"
+          ? "Arquivo salvo! Publique nos Stories pelo celular."
+          : "Arquivo salvo! Abra o Instagram para postar no Feed."
+      );
+      return;
+    }
+
+    const pageUrl = typeof window !== "undefined" ? window.location.href : "";
+    const caption = buildShareCaption(profile.brandName, eventName, pageUrl);
+    const platform = detectMobilePlatform();
+
+    if (platform !== "desktop") {
       const shareOutcome = await shareFileNatively(
         result.file,
         `${profile.brandName} · ${eventName || "Minha foto"}`,
         caption
       );
       if (shareOutcome === "shared") {
+        clearHandoff();
         toast.success("Compartilhado!");
         return;
       }
       if (shareOutcome === "cancelled") {
         return;
       }
-
-      triggerBlobDownload(result.blob, result.file.name);
-      window.open(buildWhatsAppShareUrl(caption), "_blank", "noopener,noreferrer");
-      toast.success("Mídia baixada! Anexe no WhatsApp.");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Erro ao compartilhar.");
-    } finally {
-      setExportingAction(null);
-      setVideoProgress(0);
+      if (shareOutcome === "gesture_expired") {
+        setHandoff({
+          kind: "ready_to_share",
+          action: "whatsapp",
+          destination: "story",
+          result,
+          deepLink: null,
+        });
+        return;
+      }
     }
+
+    triggerBlobDownload(result.blob, result.file.name);
+    window.open(buildWhatsAppShareUrl(caption), "_blank", "noopener,noreferrer");
+    toast.success("Mídia baixada! Anexe no WhatsApp.");
+  };
+
+  const handleAction = (action: ShareAction) => {
+    if (exportingAction) return;
+    const targetFormat: ShareAspectRatio =
+      action === "story" ? "story" : action === "feed" ? "portrait" : format;
+
+    const readyResult = getReadyExportSync(targetFormat);
+    if (readyResult) {
+      setExportingAction(action);
+      void dispatchReadyShare(action, readyResult)
+        .catch((error) => {
+          toast.error(error instanceof Error ? error.message : "Erro ao compartilhar.");
+        })
+        .finally(() => {
+          setExportingAction(null);
+        });
+      return;
+    }
+
+    setExportingAction(action);
+    setVideoProgress(0);
+    void (async () => {
+      try {
+        const result = await generateExportAsync(targetFormat);
+        const destination: InstagramDestination = action === "feed" ? "feed" : "story";
+
+        if (action === "download") {
+          triggerBlobDownload(result.blob, result.file.name);
+          toast.success(result.isVideo ? "Vídeo salvo!" : "Foto salva!");
+          return;
+        }
+
+        if (result.isVideo) {
+          if ((action === "story" || action === "feed") && result.mimeType === "video/webm") {
+            setHandoff({
+              kind: "webm_notice",
+              action,
+              destination,
+              result,
+              deepLink: null,
+            });
+            return;
+          }
+
+          if (detectMobilePlatform() === "desktop" && (action === "story" || action === "feed")) {
+            await dispatchReadyShare(action, result);
+            return;
+          }
+
+          setHandoff({
+            kind: "ready_to_share",
+            action,
+            destination,
+            result,
+            deepLink: null,
+          });
+          return;
+        }
+
+        await dispatchReadyShare(action, result);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Erro ao compartilhar.");
+      } finally {
+        setExportingAction(null);
+        setVideoProgress(0);
+      }
+    })();
+  };
+
+  const handleCopyHandoffPhoto = () => {
+    if (!handoff || handoff.result.isVideo) return;
+    void copyImageFileToClipboard(handoff.result.file).then((ok) => {
+      if (ok) {
+        setCopiedFeedback(true);
+        toast.success("Foto copiada! No Story, toque na tela e cole.");
+      } else {
+        toast.error("Não foi possível copiar neste navegador. Use Salvar em Fotos.");
+      }
+    });
+  };
+
+  const handleSaveToPhotosAgain = () => {
+    if (!handoff) return;
+    void shareFileOnlyNatively(handoff.result.file).then((outcome) => {
+      if (outcome === "shared") {
+        setHandoff((prev) => (prev ? { ...prev, savedHint: true } : null));
+      } else if (outcome === "unsupported") {
+        setHandoff((prev) => (prev ? { ...prev, kind: "ios_manual" } : null));
+      }
+    });
+  };
+
+  const handleRetryReadyShare = () => {
+    if (!handoff || exportingAction) return;
+    const { action, result } = handoff;
+    setExportingAction(action);
+    void dispatchReadyShare(action, result)
+      .catch((error) => {
+        toast.error(error instanceof Error ? error.message : "Erro ao compartilhar.");
+      })
+      .finally(() => {
+        setExportingAction(null);
+      });
   };
 
   const disabled = loadingAssets || Boolean(assetError) || Boolean(exportingAction);
+  const highlightFeed = !isNormalPhoto && format === "portrait";
+  const highlightStory = !highlightFeed;
+  const handoffCanShareNative = Boolean(handoff && canShareFileNatively(handoff.result.file));
+  const handoffIsWebLink = Boolean(handoff?.deepLink?.startsWith("https://"));
 
   return (
     <div className="flex flex-col flex-1 min-h-0">
@@ -337,6 +605,12 @@ export function PhotoShareStudio({
             ) : isNormalPhoto ? (
               <img
                 src={photoUrl}
+                alt={fileName}
+                className="w-auto max-w-full max-h-[50dvh] rounded-xl shadow-md object-contain block"
+              />
+            ) : !showCanvas && preparedPreviewUrl ? (
+              <img
+                src={preparedPreviewUrl}
                 alt={fileName}
                 className="w-auto max-w-full max-h-[50dvh] rounded-xl shadow-md object-contain block"
               />
@@ -415,76 +689,87 @@ export function PhotoShareStudio({
             </div>
           )}
 
-          <div className={`grid gap-3 ${hasBrandFrames ? "grid-cols-2" : "grid-cols-1"}`}>
-            <div className="space-y-1.5">
-              <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: theme.inkMuted }}>
-                Formato
-              </span>
-              <div
-                className="grid grid-cols-2 gap-1 rounded-xl border p-1"
-                style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg }}
-              >
-                {SHARE_FORMAT_LIST.map((item) => {
-                  const selected = format === item.id;
-                  return (
+          {!isNormalPhoto ? (
+            <div className="space-y-2.5">
+              <div className="grid gap-3 grid-cols-2">
+                <div className="space-y-1.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: theme.inkMuted }}>
+                    Formato
+                  </span>
+                  <div
+                    className="grid grid-cols-2 gap-1 rounded-xl border p-1"
+                    style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg }}
+                  >
+                    {SHARE_FORMAT_LIST.map((item) => {
+                      const selected = format === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => selectFormat(item.id)}
+                          className="h-8 rounded-lg text-xs font-medium cursor-pointer transition-colors"
+                          style={{
+                            backgroundColor: selected ? theme.ink : "transparent",
+                            color: selected ? theme.surfaceBg : theme.ink,
+                          }}
+                        >
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: theme.inkMuted }}>
+                    Mídia
+                  </span>
+                  <div
+                    className="grid grid-cols-2 gap-1 rounded-xl border p-1"
+                    style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg }}
+                  >
                     <button
-                      key={item.id}
                       type="button"
-                      onClick={() => setFormat(item.id)}
-                      className="h-8 rounded-lg text-xs font-medium cursor-pointer transition-colors"
+                      onClick={() => selectMediaMode("photo")}
+                      className="inline-flex items-center justify-center gap-1 h-8 rounded-lg text-xs font-medium cursor-pointer transition-colors"
                       style={{
-                        backgroundColor: selected ? theme.ink : "transparent",
-                        color: selected ? theme.surfaceBg : theme.ink,
+                        backgroundColor: mediaMode === "photo" ? theme.ink : "transparent",
+                        color: mediaMode === "photo" ? theme.surfaceBg : theme.ink,
                       }}
                     >
-                      {item.label}
+                      <ImageIcon className="h-3.5 w-3.5" />
+                      <span>Foto</span>
                     </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {hasBrandFrames && (
-              <div className="space-y-1.5">
-                <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: theme.inkMuted }}>
-                  Mídia
-                </span>
-                <div
-                  className="grid grid-cols-2 gap-1 rounded-xl border p-1"
-                  style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setMediaMode("photo")}
-                    className="inline-flex items-center justify-center gap-1 h-8 rounded-lg text-xs font-medium cursor-pointer transition-colors"
-                    style={{
-                      backgroundColor: mediaMode === "photo" ? theme.ink : "transparent",
-                      color: mediaMode === "photo" ? theme.surfaceBg : theme.ink,
-                    }}
-                  >
-                    <ImageIcon className="h-3.5 w-3.5" />
-                    <span>Foto</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!videoSupported || isNormalPhoto}
-                    onClick={() => {
-                      setMediaMode("video");
-                      setIsPlaying(true);
-                    }}
-                    className="inline-flex items-center justify-center gap-1 h-8 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                    style={{
-                      backgroundColor: mediaMode === "video" ? theme.ink : "transparent",
-                      color: mediaMode === "video" ? theme.surfaceBg : theme.ink,
-                    }}
-                  >
-                    <Film className="h-3.5 w-3.5" />
-                    <span>Vídeo</span>
-                  </button>
+                    <button
+                      type="button"
+                      disabled={!videoSupported}
+                      onClick={() => selectMediaMode("video")}
+                      className="inline-flex items-center justify-center gap-1 h-8 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                      style={{
+                        backgroundColor: mediaMode === "video" ? theme.ink : "transparent",
+                        color: mediaMode === "video" ? theme.surfaceBg : theme.ink,
+                      }}
+                    >
+                      <Film className="h-3.5 w-3.5" />
+                      <span>Vídeo</span>
+                    </button>
+                  </div>
                 </div>
               </div>
-            )}
-          </div>
+
+              {mediaMode === "video" && videoInfo && !videoInfo.instagramCompatible && (
+                <p className="text-[11px] leading-relaxed" style={{ color: theme.inkMuted }}>
+                  Este navegador grava vídeo em WebM, que o Instagram não aceita nos Stories. Para postar direto, use o modo Foto.
+                </p>
+              )}
+            </div>
+          ) : (
+            <p className="text-xs leading-relaxed" style={{ color: theme.inkMuted }}>
+              {hasBrandFrames
+                ? "Foto original sem cortes. Escolha uma moldura acima para gerar a versão 9:16 ou vídeo animado."
+                : "Foto original pronta para compartilhar nos Stories, Feed ou WhatsApp."}
+            </p>
+          )}
 
           {exportingAction && mediaMode === "video" && (
             <div className="space-y-1">
@@ -505,6 +790,178 @@ export function PhotoShareStudio({
         </div>
       </div>
 
+      {handoff && (
+        <div
+          className="px-4 py-3 sm:px-6 border-t space-y-2.5"
+          style={{ borderColor: theme.border, backgroundColor: theme.accentSoft }}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <p className="text-xs leading-relaxed font-medium" style={{ color: theme.ink }}>
+              {handoff.kind === "ready_to_share" &&
+                (handoff.result.isVideo
+                  ? "Vídeo pronto! Toque abaixo para abrir o compartilhamento."
+                  : "Foto pronta! Toque abaixo para abrir o compartilhamento.")}
+              {handoff.kind === "ios_guide" &&
+                (handoff.savedHint
+                  ? handoff.destination === "story"
+                    ? "Se salvou em Fotos, toque abaixo para abrir os Stories do Instagram."
+                    : "Se salvou em Fotos, toque abaixo para abrir o Instagram."
+                  : handoff.destination === "story"
+                    ? "No iPhone, toque em Salvar em Fotos (ou Copiar foto) e depois abra os Stories do Instagram."
+                    : "No iPhone, salve em Fotos e depois abra o Instagram para postar.")}
+              {handoff.kind === "ios_manual" &&
+                (handoff.result.isVideo
+                  ? "Baixe o vídeo abaixo e abra o Instagram para selecionar da galeria."
+                  : handoff.destination === "story"
+                    ? "Segure a imagem acima para Salvar em Fotos (ou copie abaixo) e abra os Stories do Instagram."
+                    : "Segure a imagem acima para Salvar em Fotos e abra o Instagram.")}
+              {handoff.kind === "android_fallback" &&
+                (handoff.destination === "story"
+                  ? "Mídia salva na galeria! Abra os Stories do Instagram e selecione o arquivo mais recente."
+                  : "Mídia salva na galeria! Abra o Instagram para criar seu post.")}
+              {handoff.kind === "desktop_guide" &&
+                (handoff.destination === "story"
+                  ? "Arquivo salvo! O Instagram só permite publicar Stories pelo celular — envie a mídia pro seu aparelho."
+                  : "Arquivo salvo! Abra o Instagram para publicar no Feed.")}
+              {handoff.kind === "webm_notice" &&
+                "Este navegador grava vídeo em WebM, que o Instagram não aceita nos Stories. Use o modo Foto para compartilhar direto ou baixe o vídeo."}
+            </p>
+            <button
+              type="button"
+              onClick={clearHandoff}
+              aria-label="Fechar aviso"
+              className="inline-flex items-center justify-center h-6 w-6 rounded-full shrink-0 cursor-pointer transition-opacity hover:opacity-75"
+              style={{ color: theme.inkMuted }}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {handoff.kind === "ready_to_share" && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleRetryReadyShare}
+                  className={`inline-flex items-center justify-center gap-1.5 h-9 px-4 text-xs font-semibold cursor-pointer transition-opacity hover:opacity-90 ${theme.buttonRadiusClass}`}
+                  style={{ backgroundColor: theme.primary, color: theme.primaryText }}
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  <span>
+                    {handoff.action === "story"
+                      ? "Compartilhar no Story"
+                      : handoff.action === "feed"
+                        ? "Compartilhar no Feed"
+                        : "Compartilhar agora"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => triggerBlobDownload(handoff.result.blob, handoff.result.file.name)}
+                  className={`inline-flex items-center justify-center gap-1.5 h-9 px-3.5 border text-xs font-medium cursor-pointer transition-opacity hover:opacity-85 ${theme.buttonRadiusClass}`}
+                  style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg, color: theme.ink }}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Baixar</span>
+                </button>
+              </>
+            )}
+
+            {(handoff.kind === "ios_guide" ||
+              handoff.kind === "ios_manual" ||
+              handoff.kind === "android_fallback") &&
+              handoff.deepLink && (
+                <a
+                  href={handoff.deepLink}
+                  className={`inline-flex items-center justify-center gap-1.5 h-9 px-4 text-xs font-semibold transition-opacity hover:opacity-90 ${theme.buttonRadiusClass}`}
+                  style={{ backgroundColor: theme.primary, color: theme.primaryText }}
+                >
+                  <Instagram className="h-3.5 w-3.5" />
+                  <span>
+                    {handoff.destination === "story" ? "Abrir Stories do Instagram" : "Abrir Instagram"}
+                  </span>
+                </a>
+              )}
+
+            {handoff.kind === "ios_guide" && handoffCanShareNative && (
+              <button
+                type="button"
+                onClick={handleSaveToPhotosAgain}
+                className={`inline-flex items-center justify-center gap-1.5 h-9 px-3.5 border text-xs font-medium cursor-pointer transition-opacity hover:opacity-85 ${theme.buttonRadiusClass}`}
+                style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg, color: theme.ink }}
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                <span>{handoff.result.isVideo ? "Salvar vídeo em Fotos" : "Salvar em Fotos"}</span>
+              </button>
+            )}
+
+            {handoff.kind === "ios_manual" && handoff.result.isVideo && (
+              <button
+                type="button"
+                onClick={() => triggerBlobDownload(handoff.result.blob, handoff.result.file.name)}
+                className={`inline-flex items-center justify-center gap-1.5 h-9 px-3.5 border text-xs font-medium cursor-pointer transition-opacity hover:opacity-85 ${theme.buttonRadiusClass}`}
+                style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg, color: theme.ink }}
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Baixar vídeo</span>
+              </button>
+            )}
+
+            {handoff.kind === "desktop_guide" && handoff.deepLink && (
+              <a
+                href={handoff.deepLink}
+                target={handoffIsWebLink ? "_blank" : undefined}
+                rel={handoffIsWebLink ? "noopener noreferrer" : undefined}
+                className={`inline-flex items-center justify-center gap-1.5 h-9 px-4 text-xs font-semibold transition-opacity hover:opacity-90 ${theme.buttonRadiusClass}`}
+                style={{ backgroundColor: theme.primary, color: theme.primaryText }}
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>Abrir Instagram</span>
+              </a>
+            )}
+
+            {(handoff.kind === "ios_guide" ||
+              handoff.kind === "ios_manual" ||
+              handoff.kind === "desktop_guide") &&
+              !handoff.result.isVideo &&
+              canCopyImage && (
+                <button
+                  type="button"
+                  onClick={handleCopyHandoffPhoto}
+                  className={`inline-flex items-center justify-center gap-1.5 h-9 px-3.5 border text-xs font-medium cursor-pointer transition-opacity hover:opacity-85 ${theme.buttonRadiusClass}`}
+                  style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg, color: theme.ink }}
+                >
+                  {copiedFeedback ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{copiedFeedback ? "Copiada" : "Copiar foto"}</span>
+                </button>
+              )}
+
+            {handoff.kind === "webm_notice" && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => selectMediaMode("photo")}
+                  className={`inline-flex items-center justify-center gap-1.5 h-9 px-4 text-xs font-semibold cursor-pointer transition-opacity hover:opacity-90 ${theme.buttonRadiusClass}`}
+                  style={{ backgroundColor: theme.primary, color: theme.primaryText }}
+                >
+                  <ImageIcon className="h-3.5 w-3.5" />
+                  <span>Usar modo Foto</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => triggerBlobDownload(handoff.result.blob, handoff.result.file.name)}
+                  className={`inline-flex items-center justify-center gap-1.5 h-9 px-3.5 border text-xs font-medium cursor-pointer transition-opacity hover:opacity-85 ${theme.buttonRadiusClass}`}
+                  style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg, color: theme.ink }}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Baixar vídeo</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       <div
         className="grid grid-cols-2 sm:flex sm:items-center sm:justify-between gap-2 px-4 py-3 sm:px-6 border-t"
         style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg }}
@@ -512,7 +969,7 @@ export function PhotoShareStudio({
         <button
           type="button"
           disabled={disabled}
-          onClick={() => void handleAction("download")}
+          onClick={() => handleAction("download")}
           className={`inline-flex items-center justify-center gap-1.5 h-10 px-4 border text-xs font-medium cursor-pointer disabled:opacity-45 transition-opacity hover:opacity-85 ${theme.buttonRadiusClass}`}
           style={{ borderColor: theme.border, backgroundColor: theme.canvasBg, color: theme.ink }}
         >
@@ -528,7 +985,7 @@ export function PhotoShareStudio({
           <button
             type="button"
             disabled={disabled}
-            onClick={() => void handleAction("whatsapp")}
+            onClick={() => handleAction("whatsapp")}
             className={`inline-flex items-center justify-center gap-1.5 h-10 px-4 border text-xs font-medium cursor-pointer disabled:opacity-45 transition-opacity hover:opacity-85 ${theme.buttonRadiusClass}`}
             style={{ borderColor: theme.border, backgroundColor: theme.canvasBg, color: theme.ink }}
           >
@@ -543,12 +1000,12 @@ export function PhotoShareStudio({
           <button
             type="button"
             disabled={disabled}
-            onClick={() => void handleAction("feed")}
+            onClick={() => handleAction("feed")}
             className={`inline-flex items-center justify-center gap-1.5 h-10 px-4 text-xs font-semibold cursor-pointer disabled:opacity-45 transition-opacity hover:opacity-90 ${theme.buttonRadiusClass} ${
-              format === "portrait" ? "" : "border"
+              highlightFeed ? "" : "border"
             }`}
             style={
-              format === "portrait"
+              highlightFeed
                 ? { backgroundColor: theme.primary, color: theme.primaryText }
                 : { borderColor: theme.border, backgroundColor: theme.canvasBg, color: theme.ink }
             }
@@ -564,12 +1021,12 @@ export function PhotoShareStudio({
           <button
             type="button"
             disabled={disabled}
-            onClick={() => void handleAction("story")}
+            onClick={() => handleAction("story")}
             className={`inline-flex items-center justify-center gap-1.5 h-10 px-5 text-xs font-semibold cursor-pointer disabled:opacity-45 transition-opacity hover:opacity-90 ${theme.buttonRadiusClass} ${
-              format === "story" ? "" : "border"
+              highlightStory ? "" : "border"
             }`}
             style={
-              format === "story"
+              highlightStory
                 ? { backgroundColor: theme.primary, color: theme.primaryText }
                 : { borderColor: theme.border, backgroundColor: theme.canvasBg, color: theme.ink }
             }

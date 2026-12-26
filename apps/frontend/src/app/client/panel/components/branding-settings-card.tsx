@@ -314,7 +314,7 @@ export function BrandingSettingsCard({ branding, theme, onUpdated, onExpired }: 
                 className="h-4 w-4 rounded"
                 style={{ accentColor: theme.primary }}
               />
-              <span>Listar minha marca na vitrine pública do Hub Euaki</span>
+              <span>Listar minha marca na vitrine pública do Hub euaki</span>
             </label>
           </div>
         </div>

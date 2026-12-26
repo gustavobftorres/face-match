@@ -1,270 +1,1009 @@
-import { Link } from "react-router-dom";
-import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
-  ArrowDown,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
+import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
   Check,
+  Copy,
   Focus,
-  Images,
-  MoveRight,
   RotateCcw,
-  ScanFace,
   Search,
+  X,
 } from "lucide-react";
-import { EuakiMark } from "@/themes/brand-marks";
+import type { HubClient } from "@/lib/tenant-api";
+import { EUAKI_FLASH_PATH, EUAKI_MONOGRAM_PATH, ClientLogo, EuakiMark } from "@/themes/brand-marks";
+import { resolveClientTheme } from "@/themes/registry";
+import { navigateWithTransition, prefetchOrigin } from "@/components/layout/domain-transition";
+import { loadHubClients, readCachedHubClients } from "./hub-clients-cache";
+import { HubHeader } from "./components/hub-header";
+import { CONTACT_EMAIL, HubFooter } from "./components/hub-footer";
+import { LandingHubSection } from "./components/landing-hub-section";
 import "./landing.css";
 
-const photos = [
-  { file: "festival", alt: "Participante sorrindo em um festival ao pôr do sol", x: 53, y: 44, width: 28 },
-  { file: "corrida", alt: "Corredores à beira-mar", x: 49, y: 18, width: 23 },
-  { file: "pista", alt: "Amigas na pista de dança", x: 51, y: 51, width: 36 },
-];
+interface PhotoFrame {
+  file: string;
+  alt: string;
+  x: number;
+  y: number;
+  width: number;
+  matchesSelfie: boolean;
+}
 
-const steps = [
+const PHOTOS: readonly PhotoFrame[] = [
   {
-    icon: Search,
-    title: "Encontre seu evento",
-    text: "Abra a Euaki e procure a festa, o show ou a corrida de que você participou. Toque no evento para abrir o álbum.",
+    file: "festival",
+    alt: "Participante sorrindo em um festival ao pôr do sol",
+    x: 53,
+    y: 44,
+    width: 28,
+    matchesSelfie: true,
   },
   {
-    icon: ScanFace,
+    file: "corrida",
+    alt: "Corredores à beira-mar",
+    x: 49,
+    y: 18,
+    width: 23,
+    matchesSelfie: false,
+  },
+  {
+    file: "pista",
+    alt: "Amigas na pista de dança",
+    x: 51,
+    y: 51,
+    width: 36,
+    matchesSelfie: true,
+  },
+];
+
+const AUTO_ADVANCE_MS = 4600;
+const INTRO_DURATION_MS = 1050;
+
+const STEPS = [
+  {
+    title: "Encontre seu evento",
+    text: "Abra a euaki e procure a festa, o show ou a corrida de que você participou. Toque no evento para abrir o álbum.",
+  },
+  {
     title: "Tire uma selfie",
     text: "Autorize a busca por reconhecimento facial e tire uma selfie ou escolha uma foto do seu rosto na galeria.",
   },
   {
-    icon: Images,
     title: "Veja suas fotos",
-    text: "Em segundos, a Euaki reúne as fotos em que você aparece. Escolha as favoritas e baixe direto no celular.",
+    text: "Em segundos, a euaki reúne as fotos em que você aparece. Escolha as favoritas e baixe direto no celular.",
+  },
+] as const;
+
+interface PreviewTheme {
+  id: string;
+  label: string;
+  swatch: string;
+  surface: string;
+  ink: string;
+  border: string;
+  buttonBg: string;
+  buttonInk: string;
+}
+
+const PREVIEW_THEMES: readonly PreviewTheme[] = [
+  {
+    id: "amarelo",
+    label: "Paleta amarela",
+    swatch: "#f5c518",
+    surface: "#ffffff",
+    ink: "#0f1115",
+    border: "#dfe2e7",
+    buttonBg: "#f5c518",
+    buttonInk: "#0f1115",
+  },
+  {
+    id: "cobalto",
+    label: "Paleta cobalto",
+    swatch: "#0047d1",
+    surface: "#f5f2eb",
+    ink: "#0b1020",
+    border: "#dfd9cd",
+    buttonBg: "#0047d1",
+    buttonInk: "#ffffff",
+  },
+  {
+    id: "grafite",
+    label: "Paleta grafite",
+    swatch: "#0f1115",
+    surface: "#ffffff",
+    ink: "#0f1115",
+    border: "#dde0e5",
+    buttonBg: "#0f1115",
+    buttonInk: "#ffffff",
+  },
+  {
+    id: "hibisco",
+    label: "Paleta hibisco",
+    swatch: "#c61f61",
+    surface: "#faf6f0",
+    ink: "#1c1917",
+    border: "#e5dbd0",
+    buttonBg: "#c61f61",
+    buttonInk: "#ffffff",
   },
 ];
 
-const email = "contact@euaki.app";
-const message =
-  "Oi, Euaki! Quero uma proposta para o meu evento.\n\nTipo de evento: \nData: \nPúblico estimado: \n";
-const mailto = `mailto:${email}?subject=${encodeURIComponent("Proposta para meu evento")}&body=${encodeURIComponent(message)}`;
+const ORGANIZER_ROI = [
+  {
+    title: "Molduras personalizadas para o seu evento",
+    text: "Personalize a página com seu logo, suas cores e molduras exclusivas para o público baixar e postar nos stories com a cara da sua marca.",
+  },
+  {
+    title: "Mais fotos compartilhadas e alcance orgânico",
+    text: "Quando cada pessoa encontra suas fotos em segundos, muito mais gente compartilha e marca o evento — ampliando o engajamento orgânico sem mídia paga.",
+  },
+  {
+    title: "Mais ingressos vendidos no próximo evento",
+    text: "Quem volta para buscar e postar as próprias fotos mantém a sua marca viva no pós-evento e chega mais quente para o próximo lote.",
+  },
+] as const;
 
-function Brand() {
-  return (
-    <a className="org-brand" href="/">
-      <EuakiMark size={38} />
-      Euaki
-    </a>
+interface GroupFace {
+  x: number;
+  y: number;
+  width: number;
+}
+
+const GROUP_FACES: readonly GroupFace[] = [
+  { x: 58, y: 61, width: 22 },
+  { x: 27, y: 29, width: 22 },
+  { x: 49, y: 29, width: 21 },
+  { x: 70, y: 33, width: 22 },
+  { x: 34, y: 60, width: 21 },
+  { x: 79, y: 69, width: 22 },
+];
+
+const PROPOSAL_SUBJECT = "Proposta para meu evento";
+const MESSAGE =
+  "Oi, euaki! Quero uma proposta para o meu evento.\n\nTipo de evento: \nData: \nPúblico estimado: \n";
+const MAILTO = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(PROPOSAL_SUBJECT)}&body=${encodeURIComponent(MESSAGE)}`;
+const GMAIL_COMPOSE = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(CONTACT_EMAIL)}&su=${encodeURIComponent(PROPOSAL_SUBJECT)}&body=${encodeURIComponent(MESSAGE)}`;
+
+let hubChunkPreloaded = false;
+
+function preloadHubPage() {
+  if (hubChunkPreloaded) return;
+  hubChunkPreloaded = true;
+  void import("./page");
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function useRevealElement<T extends HTMLElement>(threshold = 0.05) {
+  const observerRef = useRef<IntersectionObserver | null>(null);
+
+  useEffect(() => {
+    return () => {
+      observerRef.current?.disconnect();
+      observerRef.current = null;
+    };
+  }, []);
+
+  return useCallback(
+    (node: T | null) => {
+      observerRef.current?.disconnect();
+      observerRef.current = null;
+      if (!node || node.dataset.visible === "true") return;
+
+      if (prefersReducedMotion() || typeof IntersectionObserver === "undefined") {
+        node.dataset.visible = "true";
+        return;
+      }
+
+      const rect = node.getBoundingClientRect();
+      if (rect.top < window.innerHeight * 0.96) {
+        node.dataset.visible = "true";
+        return;
+      }
+
+      node.dataset.visible = "false";
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) {
+            node.dataset.visible = "true";
+            observer.disconnect();
+            observerRef.current = null;
+          }
+        },
+        { threshold, rootMargin: "0px 0px 40px 0px" },
+      );
+      observer.observe(node);
+      observerRef.current = observer;
+    },
+    [threshold],
   );
 }
 
-function Aperture() {
-  const blade =
-    "M447 145 C363 48 193 58 116 147 C32 247 93 370 256 370 C355 370 405 256 339 180 C457 236 421 412 256 412 C105 412 2 309 47 181 C111 -8 355 -11 447 145Z";
-
+function FocusReticle({
+  x,
+  y,
+  width,
+  pulse,
+  withTally = false,
+}: {
+  x: number;
+  y: number;
+  width: number;
+  pulse?: number;
+  withTally?: boolean;
+}) {
   return (
-    <svg className="org-aperture" viewBox="0 0 512 512" fill="#25211f" aria-hidden>
-      <circle className="org-iris" cx="256" cy="256" r="114" fill="none" stroke="#25211f" />
-      <path d={blade} />
-      <path d={blade} transform="rotate(180 256 256)" />
-      <circle className="org-spark" cx="301" cy="211" r="24" fill="#ff4d1c" />
-    </svg>
+    <div
+      key={pulse}
+      className={pulse ? "eu-focus eu-focus-pulse" : "eu-focus"}
+      style={{ left: `${x}%`, top: `${y}%`, width: `${width}%` }}
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 100 100">
+        <path
+          d="M3 25V9Q3 3 9 3H25 M75 3H91Q97 3 97 9V25 M97 75V91Q97 97 91 97H75 M25 97H9Q3 97 3 91V75"
+          fill="none"
+          stroke="rgba(15, 17, 21, 0.42)"
+          strokeWidth="5"
+          strokeLinecap="round"
+        />
+        <path
+          d="M3 25V9Q3 3 9 3H25 M75 3H91Q97 3 97 9V25 M97 75V91Q97 97 91 97H75 M25 97H9Q3 97 3 91V75"
+          fill="none"
+          stroke="white"
+          strokeWidth="2.6"
+          strokeLinecap="round"
+        />
+      </svg>
+      {withTally && <span className="eu-focus-tally" />}
+    </div>
   );
 }
 
-function PhotoStack() {
+function ShutterOverlay() {
+  return (
+    <div className="eu-shutter" aria-hidden="true">
+      <svg className="eu-aperture" viewBox="0 0 512 512" fill="none">
+        <path fillRule="evenodd" clipRule="evenodd" d={EUAKI_MONOGRAM_PATH} fill="#0f1115" />
+        <path className="eu-spark" d={EUAKI_FLASH_PATH} fill="#f5c518" />
+      </svg>
+      <div className="eu-shutter-flash" />
+    </div>
+  );
+}
+
+const PhotoStage = memo(function PhotoStage() {
+  const reduced = prefersReducedMotion();
+  const [slide, setSlide] = useState({ current: 0, previous: null as number | null, dir: 1, seq: 0 });
+  const [stage, setStage] = useState<"idle" | "intro" | "ready">(() => {
+    if (reduced) return "ready";
+    if (typeof window !== "undefined" && window.innerWidth > 780) return "intro";
+    return "idle";
+  });
   const [take, setTake] = useState(0);
-  const [current, setCurrent] = useState(0);
-  const move = (delta: number) => setCurrent((current + delta + photos.length) % photos.length);
+  const [pulse, setPulse] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [inView, setInView] = useState(true);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef({ active: false, pointerId: -1, startX: 0, deltaX: 0 });
+
+  useEffect(() => {
+    const node = stageRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") {
+      setStage((current) => (current === "idle" ? "intro" : current));
+      setInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visibleNow = entries.some((entry) => entry.isIntersecting);
+        setInView(visibleNow);
+        if (visibleNow) {
+          setStage((current) => (current === "idle" ? "intro" : current));
+        }
+      },
+      { threshold: 0.05 },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (stage !== "intro") return;
+    const timer = window.setTimeout(() => setStage("ready"), INTRO_DURATION_MS);
+    return () => window.clearTimeout(timer);
+  }, [stage, take]);
+
+  const goTo = useCallback((nextIndex: number, explicitDir?: number) => {
+    const normalized = ((nextIndex % PHOTOS.length) + PHOTOS.length) % PHOTOS.length;
+    setStage("ready");
+    setSlide((prev) => {
+      if (prev.current === normalized) return prev;
+      const dir = explicitDir ?? (normalized > prev.current ? 1 : -1);
+      return { current: normalized, previous: prev.current, dir, seq: prev.seq + 1 };
+    });
+  }, []);
+
+  const move = useCallback((delta: number) => {
+    setStage("ready");
+    setSlide((prev) => {
+      const next = (prev.current + delta + PHOTOS.length) % PHOTOS.length;
+      return { current: next, previous: prev.current, dir: delta >= 0 ? 1 : -1, seq: prev.seq + 1 };
+    });
+  }, []);
+
+  useEffect(() => {
+    if (stage !== "ready" || paused || reduced || !inView) return;
+    const timer = window.setTimeout(() => {
+      if (document.visibilityState === "visible") {
+        move(1);
+      }
+    }, AUTO_ADVANCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [stage, paused, reduced, inView, slide.seq, move]);
+
+  const replay = () => {
+    if (prefersReducedMotion()) return;
+    setTake((value) => value + 1);
+    setStage("intro");
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      move(1);
+    } else if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      move(-1);
+    }
+  };
+
+  const resetDragVisual = () => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    viewport.removeAttribute("data-dragging");
+    viewport.style.setProperty("--drag", "0");
+  };
+
+  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    if (target.closest("button")) return;
+    setPaused(true);
+    dragRef.current = { active: true, pointerId: event.pointerId, startX: event.clientX, deltaX: 0 };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    event.currentTarget.setAttribute("data-dragging", "true");
+  };
+
+  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current.active || dragRef.current.pointerId !== event.pointerId) return;
+    const deltaX = event.clientX - dragRef.current.startX;
+    dragRef.current.deltaX = deltaX;
+    const clamped = Math.max(-110, Math.min(110, deltaX));
+    event.currentTarget.style.setProperty("--drag", String(clamped));
+  };
+
+  const finishDrag = (event: PointerEvent<HTMLDivElement>, cancelled: boolean) => {
+    if (!dragRef.current.active || dragRef.current.pointerId !== event.pointerId) return;
+    const { deltaX } = dragRef.current;
+    dragRef.current.active = false;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    resetDragVisual();
+    setPaused(false);
+    if (cancelled) return;
+    if (Math.abs(deltaX) >= 44) {
+      move(deltaX < 0 ? 1 : -1);
+    } else if (Math.abs(deltaX) < 8) {
+      move(1);
+    }
+  };
+
+  const activePhoto = PHOTOS[slide.current];
+
   return (
-    <div className="org-gallery" role="group" aria-label="Exemplos de fotos de eventos">
-      <div className="org-stack" key={take}>
-        <Aperture />
-        {photos.map(({ file, alt, x, y, width }, index) => {
-          const position = (index - current + photos.length) % photos.length;
+    <div
+      ref={stageRef}
+      className="eu-gallery"
+      data-stage={stage}
+      data-dir={slide.dir > 0 ? "next" : "prev"}
+      data-paused={paused}
+      role="group"
+      aria-label="Exemplos de fotos de eventos"
+      tabIndex={0}
+      onKeyDown={handleKeyDown}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setPaused(false);
+        }
+      }}
+    >
+      <div
+        ref={viewportRef}
+        className="eu-stack"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={(event) => finishDrag(event, false)}
+        onPointerCancel={(event) => finishDrag(event, true)}
+      >
+        {stage === "intro" && <ShutterOverlay key={take} />}
+        {PHOTOS.map(({ file, alt, x, y, width }, index) => {
+          const position = (index - slide.current + PHOTOS.length) % PHOTOS.length;
+          const isActive = position === 0;
           return (
-            <div key={file} className={`org-print print-${position}`} aria-hidden={position !== 0}>
-              <img src={`/${file}.webp`} alt={alt} />
-              {position === 0 && (
-                <svg
-                  className="org-focus"
-                  style={{ left: x + "%", top: y + "%", width: width + "%" }}
-                  viewBox="0 0 100 100"
-                  aria-hidden
-                >
-                  <path
-                    d="M2 24V9Q2 2 9 2H24 M76 2H91Q98 2 98 9V24 M98 76V91Q98 98 91 98H76 M24 98H9Q2 98 2 91V76"
-                    fill="none"
-                    stroke="white"
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              )}
+            <div
+              key={file}
+              className={`eu-print print-${position}`}
+              aria-hidden={!isActive}
+              onClick={
+                isActive
+                  ? undefined
+                  : (event) => {
+                      event.stopPropagation();
+                      goTo(index, position === 1 ? 1 : -1);
+                    }
+              }
+            >
+              <div className="eu-print-media">
+                <img
+                  src={`/${file}.webp`}
+                  alt={alt}
+                  width={620}
+                  height={620}
+                  decoding="async"
+                  fetchPriority={index === 0 ? "high" : "auto"}
+                  draggable={false}
+                />
+                {isActive && (
+                  <>
+                    {(stage === "intro" || slide.seq > 0) && (
+                      <div
+                        key={`scan-${stage}-${take}-${slide.seq}`}
+                        className="eu-scan-beam"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <FocusReticle
+                      key={`reticle-${stage}-${take}-${slide.seq}`}
+                      x={x}
+                      y={y}
+                      width={width}
+                      pulse={pulse}
+                      withTally
+                    />
+                  </>
+                )}
+              </div>
             </div>
           );
         })}
-        {current === 0 && (
-          <div className="org-match">
-            <img src="/selfie.webp" alt="Selfie da participante" />
-            <span>
-              <Check size={18} strokeWidth={3.5} />
-            </span>
-          </div>
-        )}
-      </div>
-      <div className="org-controls">
-        <button aria-label="Foto anterior" onClick={() => move(-1)}>
-          <ArrowLeft size={19} />
+
+        <button
+          type="button"
+          className={activePhoto.matchesSelfie ? "eu-match is-visible" : "eu-match"}
+          aria-label="Destacar rosto correspondente à selfie"
+          aria-hidden={!activePhoto.matchesSelfie}
+          tabIndex={activePhoto.matchesSelfie ? 0 : -1}
+          onMouseEnter={() => setPulse((value) => value + 1)}
+          onClick={(event) => {
+            event.stopPropagation();
+            setPulse((value) => value + 1);
+          }}
+        >
+          <img
+            src="/selfie.webp"
+            alt="Selfie da participante"
+            width={620}
+            height={620}
+            decoding="async"
+            draggable={false}
+          />
+          <span aria-hidden="true">
+            <Check size={14} strokeWidth={3} />
+          </span>
         </button>
-        <span aria-live="polite" aria-atomic="true">
-          0{current + 1} <span>/ 03</span>
-          <span className="sr-only">{photos[current].alt}</span>
+      </div>
+
+      <div className="eu-controls">
+        <button type="button" aria-label="Foto anterior" onClick={() => move(-1)}>
+          <ArrowLeft size={18} />
+        </button>
+        <span className="eu-counter" aria-live="polite" aria-atomic="true">
+          0{slide.current + 1} <span>/ 0{PHOTOS.length}</span>
+          <span className="sr-only">{activePhoto.alt}</span>
         </span>
-        <button aria-label="Próxima foto" onClick={() => move(1)}>
-          <ArrowRight size={19} />
+        <button type="button" aria-label="Próxima foto" onClick={() => move(1)}>
+          <ArrowRight size={18} />
         </button>
         <button
-          className="org-replay"
+          type="button"
+          className="eu-replay"
           aria-label="Repetir animação"
           title="Repetir animação"
-          onClick={() => setTake((value) => value + 1)}
+          onClick={replay}
         >
-          <RotateCcw size={18} />
+          <RotateCcw size={16} />
         </button>
       </div>
+    </div>
+  );
+});
+
+const OrganizerPreview = memo(function OrganizerPreview() {
+  const [themeIndex, setThemeIndex] = useState(0);
+  const [faceState, setFaceState] = useState<{ index: number | null; scanKey: number }>({
+    index: null,
+    scanKey: 0,
+  });
+  const theme = PREVIEW_THEMES[themeIndex];
+
+  const cycleFace = () => {
+    setFaceState((current) => ({
+      index: current.index === null ? 0 : (current.index + 1) % GROUP_FACES.length,
+      scanKey: current.scanKey + 1,
+    }));
+  };
+
+  const previewStyle = {
+    "--preview-surface": theme.surface,
+    "--preview-ink": theme.ink,
+    "--preview-border": theme.border,
+    "--preview-btn-bg": theme.buttonBg,
+    "--preview-btn-ink": theme.buttonInk,
+  } as CSSProperties;
+
+  const activeFace = faceState.index === null ? null : GROUP_FACES[faceState.index];
+
+  return (
+    <div className="eu-example" style={previewStyle}>
+      <div className="eu-example-media" onClick={cycleFace}>
+        <img
+          src="/festa.webp"
+          alt="Amigos em uma festa universitária"
+          width={1000}
+          height={1000}
+          loading="lazy"
+          decoding="async"
+        />
+        <div className="eu-moldura" aria-hidden="true">
+          <span className="eu-moldura-badge">
+            <span className="eu-moldura-mark">
+              <EuakiMark size={12} />
+            </span>
+            Festa do curso
+          </span>
+        </div>
+        {faceState.scanKey > 0 && (
+          <div key={`scan-${faceState.scanKey}`} className="eu-scan-beam" aria-hidden="true" />
+        )}
+        {activeFace && (
+          <FocusReticle
+            key={`face-${faceState.scanKey}`}
+            x={activeFace.x}
+            y={activeFace.y}
+            width={activeFace.width}
+            withTally
+          />
+        )}
+      </div>
+
+      <div className="eu-example-footer">
+        <div className="eu-example-brand">
+          <EuakiMark size={22} />
+          <span>Festa do curso</span>
+        </div>
+
+        <div className="eu-example-tools">
+          <div className="eu-swatches" role="radiogroup" aria-label="Simular cores da marca">
+            {PREVIEW_THEMES.map((item, index) => (
+              <button
+                key={item.id}
+                type="button"
+                role="radio"
+                aria-checked={index === themeIndex}
+                aria-label={item.label}
+                title={item.label}
+                className={index === themeIndex ? "eu-swatch is-active" : "eu-swatch"}
+                style={{ backgroundColor: item.swatch }}
+                onClick={() => setThemeIndex(index)}
+              />
+            ))}
+          </div>
+
+          <button type="button" className="eu-example-cta" onClick={cycleFace}>
+            Buscar com selfie <Focus size={15} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+});
+
+function ContactEmail() {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1800);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  const copyEmail = async () => {
+    try {
+      await navigator.clipboard.writeText(CONTACT_EMAIL);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <div className="eu-email-row">
+      <a className="eu-email-link" href={MAILTO}>
+        {CONTACT_EMAIL}
+      </a>
+      <button
+        type="button"
+        className="eu-copy-btn"
+        aria-label="Copiar endereço de e-mail"
+        title={copied ? "Copiado" : "Copiar e-mail"}
+        onClick={() => void copyEmail()}
+      >
+        {copied ? <Check size={14} /> : <Copy size={14} />}
+        <span>{copied ? "Copiado" : "Copiar"}</span>
+      </button>
+      <span className="sr-only" aria-live="polite">
+        {copied ? "E-mail copiado" : ""}
+      </span>
     </div>
   );
 }
 
 export default function LandingPage() {
+  const navigate = useNavigate();
+  const [searchQuery, setSearchQuery] = useState("");
+  const [hubClients, setHubClients] = useState<HubClient[]>(() => readCachedHubClients() ?? []);
+  const [isLoadingClients, setIsLoadingClients] = useState(() => readCachedHubClients() === null);
+
+  const hubRevealRef = useRevealElement<HTMLElement>(0.05);
+  const proofRevealRef = useRevealElement<HTMLDivElement>(0.1);
+  const stepsRevealRef = useRevealElement<HTMLElement>(0.08);
+  const orgRevealRef = useRevealElement<HTMLElement>(0.08);
+  const contactRevealRef = useRevealElement<HTMLElement>(0.08);
+
+  useEffect(() => {
+    let active = true;
+    void loadHubClients()
+      .then((clients) => {
+        if (!active) return;
+        setHubClients(clients);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setIsLoadingClients(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const quickClients = useMemo(() => hubClients.slice(0, 3), [hubClients]);
+
+  const instantMatches = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return [];
+    return hubClients
+      .filter((client) => {
+        const matchesEvent = client.recent_events.some((event) =>
+          event.name.toLowerCase().includes(query),
+        );
+        return (
+          matchesEvent ||
+          client.name.toLowerCase().includes(query) ||
+          client.slug.toLowerCase().includes(query)
+        );
+      })
+      .slice(0, 3);
+  }, [hubClients, searchQuery]);
+
+  const handleSearchSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    preloadHubPage();
+    const trimmed = searchQuery.trim();
+    const target = trimmed ? `/app?q=${encodeURIComponent(trimmed)}` : "/app";
+    void navigate(target, { viewTransition: true });
+  };
+
   return (
-    <div className="org">
-      <title>Euaki | Encontre suas fotos com uma selfie</title>
-      <header className="org-wrap">
-        <Brand />
-        <nav>
-          <a href="#como-funciona">Como funciona</a>
-          <a href="#recursos">Para organizadores</a>
-        </nav>
-        <Link to="/app" className="org-button">
-          Buscar minhas fotos <ArrowUpRight size={18} />
-        </Link>
-      </header>
+    <div className="eu">
+      <title>euaki | Encontre suas fotos com uma selfie</title>
+
+      <HubHeader variant="landing" onPreloadHub={preloadHubPage} showProgress />
+
       <main>
-        <section className="org-wrap org-hero">
-          <div>
+        <section className="eu-wrap eu-hero">
+          <div className="eu-hero-copy">
             <h1>
-              Se encontre
-              <br />
-              no meio da
-              <br />
-              <em>
-                multidão.
-                <svg viewBox="0 0 56 60" aria-hidden>
-                  <path
-                    d="M6 30L14 5M20 39L46 18M27 53L51 51"
-                    stroke="currentColor"
-                    strokeWidth="6"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </em>
+              <span className="eu-line-mask">
+                <span className="eu-line" style={{ "--line-index": 0 } as CSSProperties}>
+                  Se encontre
+                </span>
+              </span>
+              <span className="eu-line-mask">
+                <span className="eu-line" style={{ "--line-index": 1 } as CSSProperties}>
+                  no meio da
+                </span>
+              </span>
+              <span className="eu-line-mask">
+                <span className="eu-line" style={{ "--line-index": 2 } as CSSProperties}>
+                  multidão.
+                </span>
+              </span>
             </h1>
-            <p>
+
+            <p className="eu-hero-sub">
               Foi à festa, ao show ou à corrida? Tire uma selfie e encontre suas fotos sem precisar olhar o
               álbum inteiro.
             </p>
-            <div className="org-actions">
-              <Link className="org-button" to="/app">
-                Buscar minhas fotos <Search size={19} />
+
+            <form className="eu-hero-search" onSubmit={handleSearchSubmit} role="search">
+              <div className="eu-search-field">
+                <Search className="eu-search-icon" size={17} aria-hidden="true" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  onFocus={preloadHubPage}
+                  placeholder="Buscar evento ou marca..."
+                  aria-label="Buscar evento ou organizador"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="eu-search-clear"
+                    aria-label="Limpar busca"
+                    onClick={() => setSearchQuery("")}
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+              </div>
+              <button
+                type="submit"
+                className="eu-button eu-button-yellow eu-search-submit"
+                onMouseEnter={preloadHubPage}
+              >
+                Buscar fotos <ArrowRight size={15} />
+              </button>
+            </form>
+
+            {instantMatches.length > 0 && (
+              <div className="eu-instant-matches" aria-label="Resultados rápidos">
+                {instantMatches.map((client) => {
+                  const theme = resolveClientTheme(client);
+                  const latest = client.recent_events[0];
+                  const href = latest ? latest.url : client.url;
+                  return (
+                    <a
+                      key={client.id}
+                      href={href}
+                      className="eu-instant-item"
+                      onMouseEnter={() => prefetchOrigin(href)}
+                      onClick={(event) => navigateWithTransition(event, href, theme.canvasBg)}
+                    >
+                      <ClientLogo
+                        slug={client.slug}
+                        logoUrl={client.branding.logo_url}
+                        name={client.name}
+                        size={26}
+                        preferStatic
+                      />
+                      <span className="eu-instant-name">{client.name}</span>
+                      {latest && <span className="eu-instant-event">{latest.name}</span>}
+                      <ArrowUpRight size={14} className="eu-instant-arrow" />
+                    </a>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="eu-quick-row">
+              {quickClients.map((client) => {
+                const theme = resolveClientTheme(client);
+                return (
+                  <a
+                    key={client.id}
+                    href={client.url}
+                    className="eu-quick-chip"
+                    onMouseEnter={() => prefetchOrigin(client.url)}
+                    onFocus={() => prefetchOrigin(client.url)}
+                    onClick={(event) => navigateWithTransition(event, client.url, theme.canvasBg)}
+                  >
+                    <ClientLogo
+                      slug={client.slug}
+                      logoUrl={client.branding.logo_url}
+                      name={client.name}
+                      size={20}
+                      preferStatic
+                    />
+                    <span>{client.name}</span>
+                  </a>
+                );
+              })}
+              <Link
+                to="/app"
+                viewTransition
+                className="eu-quick-all"
+                onMouseEnter={preloadHubPage}
+                onFocus={preloadHubPage}
+              >
+                Todos os eventos <ArrowUpRight size={14} />
               </Link>
-              <a href="#como-funciona">
-                Como funciona <ArrowDown size={17} />
-              </a>
             </div>
           </div>
-          <PhotoStack />
+
+          <PhotoStage />
         </section>
-        <div className="org-proof">
-          <div className="org-wrap">
-            <div aria-hidden="true">
-              <img src="/selfie.webp" alt="" />
-              <MoveRight color="#ff4d1c" size={38} />
-              <img src="/festival.webp" alt="" />
-              <img src="/festa.webp" alt="" />
+
+        <LandingHubSection
+          clients={hubClients}
+          isLoading={isLoadingClients}
+          searchQuery={searchQuery}
+          onClearSearch={() => setSearchQuery("")}
+          onPreloadHub={preloadHubPage}
+          sectionRef={hubRevealRef}
+        />
+
+        <div ref={proofRevealRef} className="eu-proof">
+          <div className="eu-wrap eu-proof-inner">
+            <div className="eu-proof-thumbs" aria-hidden="true">
+              <img
+                className="eu-proof-selfie"
+                src="/selfie.webp"
+                alt=""
+                width={620}
+                height={620}
+                decoding="async"
+              />
+              <svg className="eu-proof-arrow" viewBox="0 0 36 14" fill="none">
+                <path
+                  d="M1 7H34M28 1L34 7L28 13"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <div className="eu-proof-pair">
+                <img
+                  src="/festival.webp"
+                  alt=""
+                  width={620}
+                  height={620}
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  src="/pista.webp"
+                  alt=""
+                  width={620}
+                  height={620}
+                  loading="lazy"
+                  decoding="async"
+                />
+              </div>
             </div>
-            <strong>
-              Uma selfie. <em>Olha Euaki!</em>
-            </strong>
+            <p className="eu-proof-text">
+              <span>Uma selfie.</span> <strong>Olha euaki!</strong>
+            </p>
           </div>
         </div>
-        <section id="como-funciona" className="org-wrap org-section">
-          <h2>
-            Milhares de fotos.
+
+        <section
+          id="como-funciona"
+          ref={stepsRevealRef}
+          className="eu-wrap eu-section"
+        >
+          <h2 className="eu-reveal-heading">
+            <span className="eu-muted-line">Milhares de fotos.</span>
             <br />
-            As suas em <em>segundos.</em>
+            As suas em segundos.
           </h2>
-          <ol>
-            {steps.map(({ icon: Icon, title, text }, i) => (
-              <li key={title}>
-                <div>
-                  <Icon size={32} />0{i + 1}
-                </div>
+          <ol className="eu-steps">
+            {STEPS.map(({ title, text }, index) => (
+              <li key={title} style={{ "--step-index": index } as CSSProperties}>
+                <span className="eu-step-index">0{index + 1}</span>
                 <h3>{title}</h3>
                 <p>{text}</p>
               </li>
             ))}
           </ol>
         </section>
-        <section id="recursos" className="org-wrap org-section">
-          <div className="org-example">
-            <img src="/festa.webp" alt="Amigos em uma festa universitária" />
-            <div>
-              <EuakiMark size={30} /> Festa do curso{" "}
-              <span>
-                Buscar com selfie <Focus size={18} />
-              </span>
-            </div>
-          </div>
-          <div>
-            <div className="org-label">Para organizadores</div>
+
+        <section
+          id="recursos"
+          ref={orgRevealRef}
+          className="eu-wrap eu-section eu-organizers"
+        >
+          <OrganizerPreview />
+          <div className="eu-organizers-copy">
+            <p className="eu-eyebrow">Para organizadores</p>
             <h2>
               O pós-evento
               <br />
-              também é <em>seu.</em>
+              também é seu.
             </h2>
-            <h3>Sua marca acompanha as fotos</h3>
-            <p>
-              Personalize a página com seu logo, suas cores e seu Instagram. Quem voltar para buscar fotos de
-              outro evento encontra os álbuns no mesmo lugar.
-            </p>
-            <h3>Menos pedidos no direct</h3>
-            <p>
-              O participante pode usar até três selfies de ângulos diferentes para encontrar mais fotos e
-              baixar as favoritas pelo celular.
-            </p>
+            <div className="eu-feature-list">
+              {ORGANIZER_ROI.map(({ title, text }) => (
+                <div key={title}>
+                  <h3>{title}</h3>
+                  <p>{text}</p>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
-        <section id="contato">
-          <div className="org-label">Preços e contato</div>
-          <h2>
-            Qual é o seu
-            <br />
-            próximo <em>evento?</em>
-          </h2>
-          <p>
-            Conta pra gente o que você está preparando e quantas pessoas espera receber. A gente monta uma
-            proposta pro seu evento.
-          </p>
-          <a className="org-button" href={mailto}>
-            Pedir uma proposta <ArrowUpRight size={20} />
-          </a>
-          <a href={mailto}>{email}</a>
+
+        <section
+          id="contato"
+          ref={contactRevealRef}
+          className="eu-wrap eu-contact-wrap"
+        >
+          <div className="eu-contact">
+            <div className="eu-contact-lead">
+              <p className="eu-eyebrow eu-eyebrow-dark">Preços e contato</p>
+              <h2>
+                Qual é o seu
+                <br />
+                próximo evento?
+              </h2>
+            </div>
+            <div className="eu-contact-body">
+              <p>
+                Conta pra gente o que você está preparando e quantas pessoas espera receber. A gente monta
+                uma proposta pro seu evento.
+              </p>
+              <div className="eu-contact-actions">
+                <a className="eu-button eu-button-yellow" href={MAILTO}>
+                  Pedir uma proposta <ArrowUpRight size={17} />
+                </a>
+                <a
+                  className="eu-button eu-button-dark-outline"
+                  href={GMAIL_COMPOSE}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Abrir no Gmail <ArrowUpRight size={16} />
+                </a>
+              </div>
+              <div className="eu-contact-email-wrap">
+                <ContactEmail />
+              </div>
+            </div>
+          </div>
         </section>
       </main>
-      <footer className="org-wrap">
-        <Brand />
-        <Link to="/app">
-          Buscar minhas fotos <ArrowUpRight size={18} />
-        </Link>
-      </footer>
+
+      <HubFooter onPreloadHub={preloadHubPage} />
     </div>
   );
 }

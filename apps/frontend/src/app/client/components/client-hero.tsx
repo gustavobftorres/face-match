@@ -1,8 +1,7 @@
-import type { CSSProperties } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowDown, Camera, Upload } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { Tenant } from "@/lib/tenant-api";
-import { mixColors, withAlpha } from "@/lib/brand-colors";
+import { withAlpha } from "@/lib/brand-colors";
 import { AntigravityParticles } from "@/components/theme/antigravity-particles";
 import { SquiggleUnderline } from "@/components/theme/theme-motifs";
 import { ClientLogo } from "@/themes/brand-marks";
@@ -12,79 +11,81 @@ import { fadeInUp } from "@/lib/animations";
 interface ClientHeroProps {
   tenant: Tenant | null;
   theme: ClientThemeConfig;
-  onQuickUpload: () => void;
-  onQuickCamera: () => void;
-  onJumpToStudio: () => void;
+  searchQuery: string;
+  onSearchChange: (value: string) => void;
+  quickTerms: string[];
 }
 
-interface HeroActionsProps {
-  theme: ClientThemeConfig;
-  ctaBg: string;
-  ctaText: string;
-  ctaHover: string;
-  sizeClass: string;
-  radiusClass: string;
-  outlineAlpha: number;
-  showCamera: boolean;
-  onQuickUpload: () => void;
-  onQuickCamera: () => void;
-  onJumpToStudio: () => void;
-}
-
-function HeroActions({
+function HeroSearchBar({
   theme,
-  ctaBg,
-  ctaText,
-  ctaHover,
-  sizeClass,
+  searchQuery,
+  onSearchChange,
+  quickTerms,
   radiusClass,
-  outlineAlpha,
-  showCamera,
-  onQuickUpload,
-  onQuickCamera,
-  onJumpToStudio,
-}: HeroActionsProps) {
-  const ctaStyle = { "--cta-bg": ctaBg, "--cta-hover": ctaHover, color: ctaText } as CSSProperties;
-  const outlineStyle = {
-    "--outline-bg": theme.surfaceBg,
-    "--outline-hover": theme.surfaceMutedBg,
-    borderColor: withAlpha(theme.ink, outlineAlpha),
-    color: theme.ink,
-  } as CSSProperties;
-
+}: {
+  theme: ClientThemeConfig;
+  searchQuery: string;
+  onSearchChange: (value: string) => void;
+  quickTerms: string[];
+  radiusClass: string;
+}) {
   return (
-    <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-      <button
-        type="button"
-        onClick={onQuickUpload}
-        className={`inline-flex items-center gap-2 ${sizeClass} ${radiusClass} bg-[var(--cta-bg)] hover:bg-[var(--cta-hover)] text-sm font-medium transition-colors cursor-pointer`}
-        style={ctaStyle}
-      >
-        <Upload className="h-4 w-4" />
-        <span>Enviar selfie</span>
-      </button>
+    <div className="mx-auto mt-6 w-full max-w-xl space-y-3">
+      <div className="relative">
+        <Search
+          className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2"
+          style={{ color: theme.inkMuted }}
+        />
+        <input
+          type="search"
+          value={searchQuery}
+          onChange={(event) => onSearchChange(event.target.value)}
+          placeholder="Buscar evento por nome ou descrição..."
+          className={`w-full h-12 sm:h-13 pl-11 pr-10 ${radiusClass} border text-sm shadow-[0_12px_32px_-20px_rgba(15,17,21,0.22)] focus:outline-none transition-colors`}
+          style={{
+            borderColor: theme.border,
+            backgroundColor: theme.surfaceBg,
+            color: theme.ink,
+          }}
+        />
+        {searchQuery && (
+          <button
+            type="button"
+            onClick={() => onSearchChange("")}
+            aria-label="Limpar busca"
+            className="absolute right-3.5 top-1/2 -translate-y-1/2 inline-flex h-6 w-6 items-center justify-center rounded-lg hover:opacity-80 cursor-pointer"
+            style={{ color: theme.inkMuted, backgroundColor: theme.surfaceMutedBg }}
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
 
-      {showCamera && (
-        <button
-          type="button"
-          onClick={onQuickCamera}
-          className={`sm:hidden inline-flex items-center gap-2 h-12 px-5 ${radiusClass} border bg-[var(--outline-bg)] text-sm font-medium cursor-pointer`}
-          style={outlineStyle}
-        >
-          <Camera className="h-4 w-4" style={{ color: theme.primary }} />
-          <span>Tirar selfie</span>
-        </button>
+      {quickTerms.length > 1 && (
+        <div className="flex flex-wrap items-center justify-center gap-1.5 text-xs">
+          <span className="mr-1" style={{ color: theme.inkMuted }}>
+            Recentes:
+          </span>
+          {quickTerms.map((term) => {
+            const active = searchQuery.toLowerCase() === term.toLowerCase();
+            return (
+              <button
+                key={term}
+                type="button"
+                onClick={() => onSearchChange(active ? "" : term)}
+                className="h-7 px-3 rounded-lg border text-xs font-medium transition-colors cursor-pointer max-w-[180px] truncate"
+                style={{
+                  borderColor: active ? theme.ink : theme.border,
+                  backgroundColor: active ? theme.ink : theme.surfaceBg,
+                  color: active ? theme.surfaceBg : theme.ink,
+                }}
+              >
+                {term}
+              </button>
+            );
+          })}
+        </div>
       )}
-
-      <button
-        type="button"
-        onClick={onJumpToStudio}
-        className={`${showCamera ? "hidden sm:inline-flex" : "inline-flex"} items-center gap-2 ${sizeClass} ${radiusClass} border bg-[var(--outline-bg)] hover:bg-[var(--outline-hover)] text-sm font-medium transition-colors cursor-pointer`}
-        style={outlineStyle}
-      >
-        <span>Ver eventos</span>
-        <ArrowDown className="h-4 w-4" style={{ color: theme.inkMuted }} />
-      </button>
     </div>
   );
 }
@@ -92,9 +93,9 @@ function HeroActions({
 export function ClientHero({
   tenant,
   theme,
-  onQuickUpload,
-  onQuickCamera,
-  onJumpToStudio,
+  searchQuery,
+  onSearchChange,
+  quickTerms,
 }: ClientHeroProps) {
   const prefersReducedMotion = useReducedMotion();
   const motionProps = {
@@ -102,11 +103,10 @@ export function ClientHero({
     initial: prefersReducedMotion ? (false as const) : "hidden",
     animate: "visible",
   };
-  const actions = { theme, onQuickUpload, onQuickCamera, onJumpToStudio };
 
   if (theme.key === "siqui") {
     return (
-      <section className="relative w-full overflow-hidden py-12 sm:py-20 md:py-24 px-4 sm:px-6">
+      <section className="relative w-full overflow-hidden pt-10 sm:pt-16 pb-8 sm:pb-12 px-4 sm:px-6">
         <AntigravityParticles colors={theme.motifPalette} />
 
         <motion.div {...motionProps} className="relative z-10 mx-auto max-w-2xl text-center">
@@ -126,18 +126,15 @@ export function ClientHero({
           </h1>
 
           <p className="mt-4 text-sm sm:text-base max-w-md mx-auto" style={{ color: theme.inkMuted }}>
-            Selecione um evento e envie uma selfie.
+            Escolha um evento abaixo e encontre suas fotos com uma selfie.
           </p>
 
-          <HeroActions
-            {...actions}
-            ctaBg={theme.ink}
-            ctaText={theme.canvasBg}
-            ctaHover={mixColors(theme.ink, theme.canvasBg, 0.1)}
-            sizeClass="h-12 px-6"
-            radiusClass="rounded-full"
-            outlineAlpha={0.15}
-            showCamera
+          <HeroSearchBar
+            theme={theme}
+            searchQuery={searchQuery}
+            onSearchChange={onSearchChange}
+            quickTerms={quickTerms}
+            radiusClass="rounded-2xl"
           />
         </motion.div>
       </section>
@@ -147,7 +144,7 @@ export function ClientHero({
   if (theme.key === "anyclub") {
     const [sun, coral, gold, , , pink] = theme.motifPalette;
     return (
-      <section className="relative w-full overflow-hidden py-12 sm:py-20 px-4 sm:px-6">
+      <section className="relative w-full overflow-hidden pt-10 sm:pt-16 pb-8 sm:pb-12 px-4 sm:px-6">
         <div
           className="pointer-events-none absolute inset-x-0 top-0 h-1"
           style={{ background: `linear-gradient(90deg, ${pink} 0%, ${coral} 50%, ${sun} 100%)` }}
@@ -176,15 +173,12 @@ export function ClientHero({
             {tenant?.tagline || theme.defaultTagline}
           </p>
 
-          <HeroActions
-            {...actions}
-            ctaBg={theme.primary}
-            ctaText={theme.primaryText}
-            ctaHover={theme.primaryHover}
-            sizeClass="h-12 px-6"
-            radiusClass="rounded-full"
-            outlineAlpha={0.14}
-            showCamera={false}
+          <HeroSearchBar
+            theme={theme}
+            searchQuery={searchQuery}
+            onSearchChange={onSearchChange}
+            quickTerms={quickTerms}
+            radiusClass="rounded-2xl"
           />
         </motion.div>
       </section>
@@ -193,7 +187,7 @@ export function ClientHero({
 
   if (theme.key === "apogee") {
     return (
-      <section className="relative w-full overflow-hidden py-12 sm:py-20 px-4 sm:px-6">
+      <section className="relative w-full overflow-hidden pt-10 sm:pt-16 pb-8 sm:pb-12 px-4 sm:px-6">
         <motion.div {...motionProps} className="mx-auto max-w-2xl text-center flex flex-col items-center">
           <div className="mb-5">
             <ClientLogo slug="apogee" logoUrl={tenant?.branding.logo_url} name="Apogee" size={68} />
@@ -213,15 +207,12 @@ export function ClientHero({
             {tenant?.tagline || theme.defaultTagline}
           </p>
 
-          <HeroActions
-            {...actions}
-            ctaBg={theme.primary}
-            ctaText={theme.primaryText}
-            ctaHover={theme.primaryHover}
-            sizeClass="h-11 px-5"
+          <HeroSearchBar
+            theme={theme}
+            searchQuery={searchQuery}
+            onSearchChange={onSearchChange}
+            quickTerms={quickTerms}
             radiusClass="rounded-xl"
-            outlineAlpha={0.16}
-            showCamera={false}
           />
         </motion.div>
       </section>
@@ -229,13 +220,33 @@ export function ClientHero({
   }
 
   return (
-    <section className="mx-auto max-w-2xl px-4 sm:px-6 py-14 text-center">
-      <h1 className="text-4xl sm:text-5xl font-medium tracking-[-0.03em]" style={{ color: theme.ink }}>
-        {tenant?.name || "Eventos"}
-      </h1>
-      <p className="mt-3 text-base" style={{ color: theme.inkMuted }}>
-        {tenant?.tagline || theme.defaultTagline}
-      </p>
+    <section
+      className="relative w-full overflow-hidden pt-10 sm:pt-16 pb-8 sm:pb-12 px-4 sm:px-6"
+      style={{
+        backgroundImage: `radial-gradient(${withAlpha(theme.ink, 0.05)} 1px, transparent 1px)`,
+        backgroundSize: "24px 24px",
+      }}
+    >
+      <motion.div {...motionProps} className="mx-auto max-w-2xl text-center flex flex-col items-center">
+        {tenant && (
+          <div className="mb-4">
+            <ClientLogo slug={tenant.slug} logoUrl={tenant.branding.logo_url} name={tenant.name} size={68} />
+          </div>
+        )}
+        <h1 className="text-4xl sm:text-5xl font-medium tracking-[-0.03em]" style={{ color: theme.ink }}>
+          {tenant?.name || "Eventos"}
+        </h1>
+        <p className="mt-3 text-sm sm:text-base max-w-md mx-auto" style={{ color: theme.inkMuted }}>
+          {tenant?.tagline || theme.defaultTagline}
+        </p>
+        <HeroSearchBar
+          theme={theme}
+          searchQuery={searchQuery}
+          onSearchChange={onSearchChange}
+          quickTerms={quickTerms}
+          radiusClass="rounded-2xl"
+        />
+      </motion.div>
     </section>
   );
 }

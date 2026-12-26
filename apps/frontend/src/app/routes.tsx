@@ -42,10 +42,10 @@ export function AppRoutes() {
             path="*"
             element={
               <main className="grid min-h-dvh place-content-center gap-4 bg-[#F7F8FA] px-6 text-center text-[#0F1115]">
-                <title>Página não encontrada | Euaki</title>
+                <title>Página não encontrada | euaki</title>
                 <p className="font-mono text-sm">404</p>
                 <h1 className="text-3xl font-bold tracking-tight">Página não encontrada</h1>
-                <Link to="/app" className="justify-self-center rounded-full bg-[#FF4D1C] px-5 py-3 font-semibold">
+                <Link to="/app" className="justify-self-center rounded-xl bg-[#F5C518] px-5 py-3 font-semibold text-[#0F1115]">
                   Buscar minhas fotos
                 </Link>
               </main>

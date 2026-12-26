@@ -88,6 +88,32 @@ export function sanitizeSlugSegment(value: string, fallback: string): string {
   return normalized || fallback;
 }
 
+export function normalizeBaseMimeType(mimeType?: string | null, fallback = "image/jpeg"): string {
+  const base = (mimeType ?? "").split(";")[0].trim().toLowerCase();
+  if (!base || base === "application/octet-stream") {
+    return fallback;
+  }
+  return base;
+}
+
+export function extensionForMimeType(mimeType: string): string {
+  const base = normalizeBaseMimeType(mimeType, "image/jpeg");
+  if (base === "image/jpeg" || base === "image/jpg") return "jpg";
+  if (base === "image/png") return "png";
+  if (base === "image/webp") return "webp";
+  if (base === "video/mp4") return "mp4";
+  if (base === "video/webm") return "webm";
+  return "jpg";
+}
+
+export function normalizeShareFileName(fileName: string, mimeType: string): string {
+  const ext = extensionForMimeType(mimeType);
+  const trimmed = (fileName || "").trim();
+  const baseName = trimmed.replace(/\.[^/.]+$/, "").trim();
+  const safeBase = baseName || "foto";
+  return `${safeBase}.${ext}`;
+}
+
 export function buildShareFileName(
   brandSlug: string,
   presetId: string,
@@ -96,7 +122,7 @@ export function buildShareFileName(
 ): string {
   const brand = sanitizeSlugSegment(brandSlug, "foto");
   const preset = sanitizeSlugSegment(presetId, "estilo");
-  const ext = extension.replace(/^\./, "").toLowerCase() || "png";
+  const ext = extension.replace(/^\./, "").toLowerCase() || "jpg";
   return `${brand}-${preset}-${format}.${ext}`;
 }
 
@@ -115,23 +141,45 @@ export function buildWhatsAppShareUrl(text: string): string {
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
+export const MIN_STORY_VIDEO_DURATION_MS = 15_000;
+export const STORY_VIDEO_FPS = 30;
+
+export function resolveVideoDurationMs(requestedMs?: number): number {
+  if (typeof requestedMs !== "number" || !Number.isFinite(requestedMs)) {
+    return MIN_STORY_VIDEO_DURATION_MS;
+  }
+  return Math.max(MIN_STORY_VIDEO_DURATION_MS, Math.round(requestedMs));
+}
+
 export const PREFERRED_VIDEO_MIME_TYPES = [
   "video/mp4;codecs=avc1.42E01E",
+  "video/mp4;codecs=avc1.4D401E",
+  "video/mp4;codecs=h264",
   "video/mp4",
   "video/webm;codecs=vp9",
   "video/webm;codecs=vp8",
   "video/webm",
 ] as const;
 
+export interface SupportedVideoMime {
+  mimeType: string;
+  baseMimeType: "video/mp4" | "video/webm";
+  extension: "mp4" | "webm";
+  instagramCompatible: boolean;
+}
+
 export function pickSupportedVideoMimeType(
   isTypeSupported?: (mimeType: string) => boolean
-): { mimeType: string; extension: "mp4" | "webm" } | null {
+): SupportedVideoMime | null {
   if (!isTypeSupported) return null;
   for (const candidate of PREFERRED_VIDEO_MIME_TYPES) {
     if (isTypeSupported(candidate)) {
+      const isMp4 = candidate.startsWith("video/mp4");
       return {
         mimeType: candidate,
-        extension: candidate.startsWith("video/mp4") ? "mp4" : "webm",
+        baseMimeType: isMp4 ? "video/mp4" : "video/webm",
+        extension: isMp4 ? "mp4" : "webm",
+        instagramCompatible: isMp4,
       };
     }
   }

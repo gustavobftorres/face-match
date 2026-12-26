@@ -1,45 +1,51 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { RefreshCw } from "lucide-react";
-import { getHubClients, HubClient, TenantCategory } from "@/lib/tenant-api";
+import { HubClient, TenantCategory } from "@/lib/tenant-api";
+import { loadHubClients, readCachedHubClients } from "./hub-clients-cache";
 import { HubHeader } from "./components/hub-header";
 import { HubHero } from "./components/hub-hero";
 import { HubSidebar } from "./components/hub-sidebar";
 import { HubFooter } from "./components/hub-footer";
 import { ClientShowcaseGrid } from "./components/client-showcase-grid";
 
-const HUB_CACHE_KEY = "fm_hub_clients_v1";
+const VALID_CATEGORIES = new Set<TenantCategory>([
+  "festas",
+  "esportes",
+  "comunidades",
+  "corporativo",
+]);
 
-function readCachedClients(): HubClient[] | null {
-  if (typeof sessionStorage === "undefined") return null;
-  try {
-    const raw = sessionStorage.getItem(HUB_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed as HubClient[]) : null;
-  } catch {
-    return null;
-  }
+let landingChunkPreloaded = false;
+
+function preloadLandingPage() {
+  if (landingChunkPreloaded) return;
+  landingChunkPreloaded = true;
+  void import("./landing");
+}
+
+function parseCategoryParam(value: string | null): TenantCategory | null {
+  if (!value) return null;
+  return VALID_CATEGORIES.has(value as TenantCategory) ? (value as TenantCategory) : null;
 }
 
 export default function HubPage() {
-  const [allClients, setAllClients] = useState<HubClient[]>(() => readCachedClients() ?? []);
-  const [selectedCategory, setSelectedCategory] = useState<TenantCategory | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [allClients, setAllClients] = useState<HubClient[]>(() => readCachedHubClients() ?? []);
+  const [selectedCategory, setSelectedCategory] = useState<TenantCategory | null>(() =>
+    parseCategoryParam(searchParams.get("categoria")),
+  );
   const [onlyWithEvents, setOnlyWithEvents] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [isLoading, setIsLoading] = useState(() => readCachedClients() === null);
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get("q") ?? "");
+  const [isLoading, setIsLoading] = useState(() => readCachedHubClients() === null);
   const [hasError, setHasError] = useState(false);
 
   const loadClients = useCallback(async (background = false) => {
     if (!background) setIsLoading(true);
     setHasError(false);
     try {
-      const data = await getHubClients();
-      setAllClients(data.clients);
-      try {
-        sessionStorage.setItem(HUB_CACHE_KEY, JSON.stringify(data.clients));
-      } catch {
-        return;
-      }
+      const clients = await loadHubClients();
+      setAllClients(clients);
     } catch {
       if (!background) setHasError(true);
     } finally {
@@ -48,8 +54,8 @@ export default function HubPage() {
   }, []);
 
   useEffect(() => {
-    document.title = "Euaki";
-    const hasCache = readCachedClients() !== null;
+    document.title = "euaki";
+    const hasCache = readCachedHubClients() !== null;
     void loadClients(hasCache);
   }, [loadClients]);
 
@@ -59,7 +65,11 @@ export default function HubPage() {
       if (selectedCategory && client.category !== selectedCategory) return false;
       if (onlyWithEvents && client.published_event_count === 0) return false;
       if (!query) return true;
+      const matchesEvent = client.recent_events.some((event) =>
+        event.name.toLowerCase().includes(query),
+      );
       return (
+        matchesEvent ||
         client.name.toLowerCase().includes(query) ||
         client.slug.toLowerCase().includes(query) ||
         (client.tagline || "").toLowerCase().includes(query)
@@ -84,11 +94,19 @@ export default function HubPage() {
     setSelectedCategory(null);
     setOnlyWithEvents(false);
     setSearchQuery("");
+    if (searchParams.size > 0) {
+      setSearchParams({}, { replace: true });
+    }
   };
 
   return (
     <div className="min-h-[100dvh] flex flex-col bg-[#F7F8FA] text-[#0F1115]">
-      <HubHeader searchQuery={searchQuery} onSearchChange={setSearchQuery} />
+      <HubHeader
+        variant="directory"
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        onPreloadLanding={preloadLandingPage}
+      />
 
       <main className="flex-1 w-full pb-12">
         <HubHero
@@ -162,7 +180,7 @@ export default function HubPage() {
         </section>
       </main>
 
-      <HubFooter />
+      <HubFooter onPreloadLanding={preloadLandingPage} />
     </div>
   );
 }

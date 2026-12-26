@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowRight, Search, ShoppingBag } from "lucide-react";
+import { ArrowLeft, ArrowRight, Images, Search, ShoppingBag } from "lucide-react";
 import { toast } from "sonner";
 import {
   ApiError,
@@ -18,7 +18,11 @@ import {
 import { resizeImageForUpload } from "@/lib/image-upload";
 import { FaceSearchMatch, SearchResponse } from "@/lib/types";
 import { inferClientSlugFromHost } from "@/lib/host";
-import { resolveEventSelection } from "@/lib/event-selection";
+import {
+  EventDeliveryFilter,
+  filterPublicEvents,
+  resolveEventSelection,
+} from "@/lib/event-selection";
 import { resolveClientTheme, resolveThemeByKey } from "@/themes/registry";
 import { fadeInUp } from "@/lib/animations";
 import { AlbumPreviewStrip } from "@/app/components/album-preview-strip";
@@ -32,9 +36,15 @@ import { detectMobilePlatform } from "@/lib/share-studio/export";
 import { ClientShell } from "./components/client-shell";
 import { ClientHero } from "./components/client-hero";
 import { AlbumNotice } from "./components/album-notice";
-import { EventSelector } from "./components/event-selector";
+import { EventShowcaseGrid } from "./components/event-showcase-grid";
 
 const MAX_SELFIES = 3;
+
+const DELIVERY_FILTER_OPTIONS: { value: EventDeliveryFilter; label: string }[] = [
+  { value: "all", label: "Todos" },
+  { value: "free", label: "Gratuitos" },
+  { value: "paid", label: "Com compra" },
+];
 
 function readSavedGrants(eventId: string): Record<string, string> {
   if (typeof sessionStorage === "undefined") return {};
@@ -48,7 +58,6 @@ function readSavedGrants(eventId: string): Record<string, string> {
 
 export default function ClientHubPage() {
   const { eventSlug } = useParams();
-  const navigate = useNavigate();
   const prefersReducedMotion = useReducedMotion();
   const studioRef = useRef<HTMLElement>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
@@ -57,7 +66,8 @@ export default function ClientHubPage() {
 
   const [tenant, setTenant] = useState<Tenant | null>(null);
   const [events, setEvents] = useState<PublicEvent[]>([]);
-  const [selectedEvent, setSelectedEvent] = useState<PublicEvent | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [deliveryFilter, setDeliveryFilter] = useState<EventDeliveryFilter>("all");
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [consentAccepted, setConsentAccepted] = useState(true);
   const [isSearching, setIsSearching] = useState(false);
@@ -66,14 +76,13 @@ export default function ClientHubPage() {
   const [modalInitialMode, setModalInitialMode] = useState<ImageModalMode>("view");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<"missing" | "failed" | null>(null);
-  const [linkedEventUnavailable, setLinkedEventUnavailable] = useState(false);
   const [cartIds, setCartIds] = useState<string[]>([]);
   const [unlockedGrants, setUnlockedGrants] = useState<Record<string, string>>({});
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const preparedSelfies = useRef<Map<File, Promise<string | null>>>(new Map());
   const searchRequestRef = useRef(0);
-  const selectedEventIdRef = useRef<string | null>(null);
+  const previousEventIdRef = useRef<string | null>(null);
 
   const theme = useMemo(
     () => (tenant ? resolveClientTheme(tenant) : resolveThemeByKey(inferClientSlugFromHost())),
@@ -89,20 +98,6 @@ export default function ClientHubPage() {
     setActiveModalImage(null);
   }, []);
 
-  const selectEvent = useCallback(
-    (eventItem: PublicEvent | null) => {
-      const nextId = eventItem?.id ?? null;
-      if (selectedEventIdRef.current !== nextId) {
-        selectedEventIdRef.current = nextId;
-        invalidateSearch();
-        setCartIds([]);
-        setUnlockedGrants(nextId ? readSavedGrants(nextId) : {});
-      }
-      setSelectedEvent(eventItem);
-    },
-    [invalidateSearch]
-  );
-
   useEffect(() => {
     let cancelled = false;
     const loadClientSpace = async () => {
@@ -112,11 +107,7 @@ export default function ClientHubPage() {
         const [tenantData, eventsData] = await Promise.all([getTenant(), listPublicEvents()]);
         if (cancelled) return;
         setTenant(tenantData);
-        document.title = `${tenantData.name} · Euaki`;
         setEvents(eventsData.events);
-        const selection = resolveEventSelection(eventsData.events, eventSlug);
-        setLinkedEventUnavailable(selection.linkedEventUnavailable);
-        selectEvent(selection.event);
       } catch (error) {
         if (cancelled) return;
         setLoadError(error instanceof ApiError && error.status === 404 ? "missing" : "failed");
@@ -128,18 +119,59 @@ export default function ClientHubPage() {
     return () => {
       cancelled = true;
     };
-  }, [eventSlug, selectEvent]);
+  }, []);
+
+  const eventSelection = useMemo(() => {
+    if (!eventSlug) {
+      return { event: null, linkedEventUnavailable: false };
+    }
+    return resolveEventSelection(events, eventSlug);
+  }, [events, eventSlug]);
+
+  const selectedEvent = eventSelection.event;
+  const linkedEventUnavailable = eventSelection.linkedEventUnavailable;
+
+  useEffect(() => {
+    const nextId = selectedEvent?.id ?? null;
+    if (previousEventIdRef.current !== nextId) {
+      previousEventIdRef.current = nextId;
+      invalidateSearch();
+      setCartIds([]);
+      setUnlockedGrants(nextId ? readSavedGrants(nextId) : {});
+    }
+  }, [selectedEvent?.id, invalidateSearch]);
+
+  useEffect(() => {
+    if (!tenant) return;
+    document.title = selectedEvent ? `${selectedEvent.name} · ${tenant.name} · euaki` : `${tenant.name} · euaki`;
+  }, [tenant, selectedEvent]);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [eventSlug]);
+
+  const hasMixedDeliveryModes = useMemo(() => {
+    const hasFree = events.some((item) => (item.delivery_mode ?? "free") === "free");
+    const hasPaid = events.some((item) => item.delivery_mode === "paid");
+    return hasFree && hasPaid;
+  }, [events]);
+
+  const filteredEvents = useMemo(
+    () => filterPublicEvents(events, searchQuery, deliveryFilter),
+    [events, searchQuery, deliveryFilter]
+  );
+
+  const quickTerms = useMemo(() => events.slice(0, 4).map((item) => item.name), [events]);
+
+  const hasActiveFilters = Boolean(searchQuery.trim() || deliveryFilter !== "all");
+
+  const clearFilters = () => {
+    setSearchQuery("");
+    setDeliveryFilter("all");
+  };
 
   const scrollToStudio = () => {
     studioRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
-
-  const handleSelectEvent = (eventItem: PublicEvent) => {
-    selectEvent(eventItem);
-    setLinkedEventUnavailable(false);
-    if (eventSlug && eventSlug !== eventItem.slug) {
-      navigate(`/eventos/${eventItem.slug}`, { replace: true });
-    }
   };
 
   const handleOpenCamera = () => {
@@ -304,32 +336,188 @@ export default function ClientHubPage() {
     [resultsEventId, unlockedGrants]
   );
 
+  const isEventView = Boolean(eventSlug);
   const showAlbums = !loadError && events.length > 0;
 
   return (
     <ClientShell tenant={tenant} theme={theme}>
-      {showAlbums && (
-        <ClientHero
+      {loading ? (
+        <section className="mx-auto max-w-6xl px-4 sm:px-6 pt-12">
+          <p role="status" className="sr-only">
+            Carregando álbuns…
+          </p>
+          <EventShowcaseGrid events={[]} tenant={tenant} theme={theme} isLoading />
+        </section>
+      ) : !showAlbums ? (
+        <AlbumNotice
           tenant={tenant}
           theme={theme}
-          onQuickUpload={() => fileInputRef.current?.click()}
-          onQuickCamera={handleOpenCamera}
-          onJumpToStudio={scrollToStudio}
+          reason={loadError ?? (linkedEventUnavailable ? "unavailable" : "empty")}
         />
-      )}
+      ) : !isEventView ? (
+        <>
+          <ClientHero
+            tenant={tenant}
+            theme={theme}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            quickTerms={quickTerms}
+          />
 
-      <section id="studio" ref={studioRef} className="mx-auto max-w-6xl px-3.5 sm:px-6">
-        {!showAlbums ? (
-          loading ? (
-            <p role="status" className="py-24 text-center text-sm">Carregando álbuns…</p>
-          ) : (
-            <AlbumNotice
-              tenant={tenant}
-              theme={theme}
-              reason={loadError ?? (linkedEventUnavailable ? "unavailable" : "empty")}
-            />
-          )
-        ) : (
+          <section id="eventos" className="mx-auto max-w-6xl px-4 sm:px-6 pt-2 sm:pt-4 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <h2
+                  className={`text-xs sm:text-sm font-semibold uppercase tracking-wider ${
+                    theme.isMonoMeta ? "font-mono" : ""
+                  }`}
+                  style={{ color: theme.inkMuted }}
+                >
+                  Eventos disponíveis
+                </h2>
+                <span
+                  className="inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium tabular-nums"
+                  style={{
+                    borderColor: theme.border,
+                    backgroundColor: theme.surfaceBg,
+                    color: theme.inkMuted,
+                  }}
+                >
+                  {filteredEvents.length}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {hasMixedDeliveryModes && (
+                  <div className="inline-flex items-center gap-1.5" role="group" aria-label="Filtrar eventos">
+                    {DELIVERY_FILTER_OPTIONS.map((option) => {
+                      const active = deliveryFilter === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          onClick={() => setDeliveryFilter(option.value)}
+                          className="h-8 px-3 rounded-lg border text-xs font-medium transition-colors cursor-pointer"
+                          style={{
+                            borderColor: active ? theme.ink : theme.border,
+                            backgroundColor: active ? theme.ink : theme.surfaceBg,
+                            color: active ? theme.surfaceBg : theme.ink,
+                          }}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    className="text-xs font-medium underline hover:opacity-80 cursor-pointer"
+                    style={{ color: theme.inkMuted }}
+                  >
+                    Limpar filtros
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {filteredEvents.length === 0 ? (
+              <div
+                className={`border p-10 text-center space-y-3 ${theme.cardRadiusClass}`}
+                style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg }}
+              >
+                <p className="text-sm font-medium" style={{ color: theme.ink }}>
+                  Nenhum evento encontrado.
+                </p>
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    className={`inline-flex items-center h-9 px-4 border text-xs font-medium hover:opacity-85 cursor-pointer ${theme.buttonRadiusClass}`}
+                    style={{
+                      borderColor: theme.border,
+                      backgroundColor: theme.canvasBg,
+                      color: theme.ink,
+                    }}
+                  >
+                    Limpar filtros
+                  </button>
+                )}
+              </div>
+            ) : (
+              <EventShowcaseGrid
+                events={filteredEvents}
+                tenant={tenant}
+                theme={theme}
+                isLoading={false}
+                showModeBadge={hasMixedDeliveryModes}
+              />
+            )}
+          </section>
+        </>
+      ) : linkedEventUnavailable || !selectedEvent ? (
+        <section className="mx-auto max-w-6xl px-4 sm:px-6 pt-8 sm:pt-10 space-y-6">
+          <div
+            role="status"
+            className={`border p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${theme.cardRadiusClass}`}
+            style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg }}
+          >
+            <div>
+              <h1 className="text-lg font-semibold" style={{ color: theme.ink }}>
+                Este evento não está disponível.
+              </h1>
+              <p className="mt-1 text-sm" style={{ color: theme.inkMuted }}>
+                Ele pode ter sido encerrado ou removido. Escolha outro evento abaixo.
+              </p>
+            </div>
+            <Link
+              to="/"
+              className={`inline-flex items-center justify-center gap-2 h-10 px-5 text-xs font-semibold shrink-0 hover:opacity-90 ${theme.buttonRadiusClass}`}
+              style={{ backgroundColor: theme.primary, color: theme.primaryText }}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Ver todos os eventos</span>
+            </Link>
+          </div>
+
+          <EventShowcaseGrid
+            events={events}
+            tenant={tenant}
+            theme={theme}
+            isLoading={false}
+            showModeBadge={hasMixedDeliveryModes}
+          />
+        </section>
+      ) : (
+        <section id="studio" ref={studioRef} className="mx-auto max-w-6xl px-3.5 sm:px-6 pt-6 sm:pt-8 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Link
+              to="/"
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium hover:opacity-75 transition-opacity"
+              style={{ color: theme.inkMuted }}
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Todos os eventos</span>
+            </Link>
+
+            {events.length > 1 && (
+              <Link
+                to="/"
+                className={`inline-flex items-center gap-1.5 h-8 px-3.5 border text-xs font-medium hover:opacity-85 transition-opacity ${theme.buttonRadiusClass}`}
+                style={{
+                  borderColor: theme.border,
+                  backgroundColor: theme.surfaceBg,
+                  color: theme.ink,
+                }}
+              >
+                <span>Trocar evento</span>
+              </Link>
+            )}
+          </div>
+
           <motion.div
             variants={prefersReducedMotion ? undefined : fadeInUp}
             initial={prefersReducedMotion ? false : "hidden"}
@@ -338,45 +526,58 @@ export default function ClientHubPage() {
             style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg }}
           >
             <div
-              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b px-4 py-3.5 sm:px-7 sm:py-4"
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b px-4 py-4 sm:px-7 sm:py-5"
               style={{ borderColor: theme.border, backgroundColor: `${theme.canvasBg}BF` }}
             >
-              <div className="flex items-center gap-3 min-w-0 flex-1">
+              <div className="min-w-0 space-y-1">
+                <h1
+                  className="text-lg sm:text-xl font-semibold tracking-[-0.02em] truncate"
+                  style={{ color: theme.ink }}
+                >
+                  {selectedEvent.name}
+                </h1>
+                {selectedEvent.description && (
+                  <p className="text-xs sm:text-sm line-clamp-2" style={{ color: theme.inkMuted }}>
+                    {selectedEvent.description}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <span
-                  className={`text-xs font-medium uppercase tracking-wider shrink-0 ${
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
                     theme.isMonoMeta ? "font-mono" : ""
                   }`}
-                  style={{ color: theme.inkMuted }}
+                  style={{
+                    borderColor: theme.border,
+                    backgroundColor: theme.surfaceBg,
+                    color: theme.ink,
+                  }}
                 >
-                  Eventos
+                  <Images className="h-3.5 w-3.5" style={{ color: theme.primary }} />
+                  <span>{selectedEvent.photo_count.toLocaleString("pt-BR")} fotos</span>
                 </span>
-                <div className="min-w-0 flex-1">
-                  <EventSelector
-                    events={events}
-                    selectedEventId={selectedEvent?.id || null}
-                    onSelectEvent={handleSelectEvent}
-                    isLoading={loading}
-                    theme={theme}
-                  />
-                </div>
+
+                {isPaidEvent && (
+                  <div
+                    className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium"
+                    style={{
+                      borderColor: theme.border,
+                      backgroundColor: theme.surfaceBg,
+                      color: theme.ink,
+                    }}
+                  >
+                    <ShoppingBag className="h-3.5 w-3.5" style={{ color: theme.primary }} />
+                    <span>{formatBrl(selectedEvent.price_per_photo_cents || 0)} / foto</span>
+                    {(selectedEvent.bundle_pricing?.length || 0) > 0 && (
+                      <span style={{ color: theme.inkMuted }}>· pacotes com desconto</span>
+                    )}
+                  </div>
+                )}
               </div>
-              {selectedEvent && isPaidEvent && (
-                <div
-                  className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium shrink-0"
-                  style={{ borderColor: theme.border, backgroundColor: theme.surfaceBg, color: theme.ink }}
-                >
-                  <ShoppingBag className="h-3.5 w-3.5" style={{ color: theme.primary }} />
-                  <span>{formatBrl(selectedEvent.price_per_photo_cents || 0)} / foto</span>
-                  {(selectedEvent.bundle_pricing?.length || 0) > 0 && (
-                    <span style={{ color: theme.inkMuted }}>· pacotes com desconto</span>
-                  )}
-                </div>
-              )}
             </div>
 
-            {selectedEvent && (
-              <AlbumPreviewStrip key={selectedEvent.id} event={selectedEvent} theme={theme} />
-            )}
+            <AlbumPreviewStrip key={selectedEvent.id} event={selectedEvent} theme={theme} />
 
             <div className="grid grid-cols-1 lg:grid-cols-12">
               <div
@@ -388,30 +589,13 @@ export default function ClientHubPage() {
                     <h2 className="text-sm sm:text-base font-medium" style={{ color: theme.ink }}>
                       Sua selfie
                     </h2>
-                    {selectedEvent && (
-                      <span
-                        className={`text-xs ${theme.isMonoMeta ? "font-mono" : ""}`}
-                        style={{ color: theme.inkMuted }}
-                      >
-                        {selectedEvent.photo_count.toLocaleString("pt-BR")} fotos
-                      </span>
-                    )}
-                  </div>
-
-                  {linkedEventUnavailable && !selectedEvent && !loading && (
-                    <div
-                      role="status"
-                      className={`border px-4 py-3 ${theme.cardRadiusClass}`}
-                      style={{ borderColor: theme.border, backgroundColor: theme.surfaceMutedBg }}
+                    <span
+                      className={`text-xs ${theme.isMonoMeta ? "font-mono" : ""}`}
+                      style={{ color: theme.inkMuted }}
                     >
-                      <p className="text-sm font-medium" style={{ color: theme.ink }}>
-                        Este evento não está disponível.
-                      </p>
-                      <p className="mt-1 text-xs" style={{ color: theme.inkMuted }}>
-                        Ele pode ter sido encerrado ou removido. Escolha outro evento na lista acima.
-                      </p>
-                    </div>
-                  )}
+                      {selectedEvent.photo_count.toLocaleString("pt-BR")} fotos
+                    </span>
+                  </div>
 
                   <SelfieUploader
                     selectedFiles={selectedFiles}
@@ -532,8 +716,8 @@ export default function ClientHubPage() {
               </div>
             </div>
           </motion.div>
-        )}
-      </section>
+        </section>
+      )}
 
       <ImageDetailModal
         match={activeModalImage}

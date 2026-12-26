@@ -108,7 +108,7 @@ export const CLIENT_THEMES: Record<ClientThemeKey, ClientThemeConfig> = {
     defaultTagline: "Selecione um evento e envie uma selfie.",
     heroTitlePrefix: "Encontre",
     heroTitleHighlight: "suas fotos",
-    footerLine: "Powered by Euaki.",
+    footerLine: "Powered by euaki.",
     isMonoMeta: false,
   },
 };

@@ -126,8 +126,25 @@ body {
   animation-play-state: paused;
 }
 
+@keyframes fm-cover-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.fm-cover-fade {
+  animation: fm-cover-fade 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fm-marquee-track {
+    animation: none;
+  }
+
+  .fm-cover-fade {
     animation: none;
   }
 }

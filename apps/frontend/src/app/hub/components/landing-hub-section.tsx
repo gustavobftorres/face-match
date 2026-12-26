@@ -25,7 +25,6 @@ interface LandingHubSectionProps {
   searchQuery: string;
   onClearSearch: () => void;
   onPreloadHub: () => void;
-  visible: boolean;
   sectionRef: (node: HTMLElement | null) => void;
 }
 
@@ -35,7 +34,6 @@ export function LandingHubSection({
   searchQuery,
   onClearSearch,
   onPreloadHub,
-  visible,
   sectionRef,
 }: LandingHubSectionProps) {
   const [selectedCategory, setSelectedCategory] = useState<TenantCategory | null>(null);
@@ -83,7 +81,6 @@ export function LandingHubSection({
       id="eventos"
       ref={sectionRef}
       className="eu-hub-band"
-      data-visible={visible}
       aria-labelledby="eu-hub-heading"
     >
       <div className="eu-wrap">

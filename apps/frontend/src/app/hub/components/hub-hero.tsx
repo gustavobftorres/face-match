@@ -40,7 +40,7 @@ export function HubHero({ searchQuery, onSearchChange, quickTerms }: HubHeroProp
 
         <div className="space-y-2">
           <h1 className="text-3xl sm:text-5xl font-semibold tracking-[-0.035em] leading-[1.06] text-[#0F1115]">
-            Encontre suas fotos<span className="text-[#FF4D1C]">.</span>
+            Encontre suas fotos<span className="text-[#E5B40E]">.</span>
           </h1>
 
           <p className="text-sm sm:text-base text-[#5C6470]">

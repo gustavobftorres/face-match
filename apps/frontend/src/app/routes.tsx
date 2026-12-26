@@ -45,7 +45,7 @@ export function AppRoutes() {
                 <title>Página não encontrada | Euaki</title>
                 <p className="font-mono text-sm">404</p>
                 <h1 className="text-3xl font-bold tracking-tight">Página não encontrada</h1>
-                <Link to="/app" className="justify-self-center rounded-full bg-[#FF4D1C] px-5 py-3 font-semibold">
+                <Link to="/app" className="justify-self-center rounded-xl bg-[#F5C518] px-5 py-3 font-semibold text-[#0F1115]">
                   Buscar minhas fotos
                 </Link>
               </main>

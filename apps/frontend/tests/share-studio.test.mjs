@@ -9,7 +9,7 @@ async function loadTsModule(entryPath) {
     bundle: true,
     write: false,
     format: 'esm',
-    platform: 'neutral',
+    platform: 'browser',
     alias: {
       '@': new URL('../src', import.meta.url).pathname,
     },
@@ -73,6 +73,16 @@ test('buildShareFileName and buildShareCaption produce clean share metadata', ()
   assert.ok(formats.buildWhatsAppShareUrl('Oi!').startsWith('https://wa.me/?text='));
 });
 
+test('resolveVideoDurationMs enforces at least 15 seconds for story videos', () => {
+  assert.equal(formats.MIN_STORY_VIDEO_DURATION_MS, 15_000);
+  assert.equal(formats.resolveVideoDurationMs(undefined), 15_000);
+  assert.equal(formats.resolveVideoDurationMs(3_000), 15_000);
+  assert.equal(formats.resolveVideoDurationMs(5_000), 15_000);
+  assert.equal(formats.resolveVideoDurationMs(15_000), 15_000);
+  assert.equal(formats.resolveVideoDurationMs(20_000), 20_000);
+  assert.equal(formats.resolveVideoDurationMs(Number.NaN), 15_000);
+});
+
 test('pickSupportedVideoMimeType prefers mp4 over webm and exposes clean base MIME', () => {
   const mp4CodecPick = formats.pickSupportedVideoMimeType((m) => m === 'video/mp4;codecs=avc1.42E01E');
   assert.deepEqual(mp4CodecPick, {
@@ -111,6 +121,7 @@ test('resolveShareBrandProfile activates Siqui presets while keeping other tenan
   assert.equal(siquiProfile.brandHandle, '@_siqui');
   assert.equal(siquiProfile.defaultFormat, 'story');
   assert.equal(siquiProfile.defaultFrameId, 'color-mosaic');
+  assert.equal(siquiProfile.animationDurationMs, 15_000);
   assert.deepEqual(
     siquiProfile.presets.map((preset) => preset.id),
     ['color-mosaic', 'polaroid-pista', 'clean-badge']

@@ -5,6 +5,8 @@ import {
   normalizeBaseMimeType,
   normalizeShareFileName,
   pickSupportedVideoMimeType,
+  resolveVideoDurationMs,
+  STORY_VIDEO_FPS,
   SupportedVideoMime,
 } from "./formats";
 import { ShareAspectRatio, ShareExportResult, ShareFramePreset } from "./types";
@@ -131,7 +133,25 @@ export async function exportStylizedPhoto(params: ExportFrameParams): Promise<Sh
   };
 }
 
+const VIDEO_BITRATE_BPS = 4_500_000;
+
+export function hasWebCodecsVideoEncoder(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof VideoEncoder === "function" &&
+    typeof VideoFrame === "function"
+  );
+}
+
 export function getSupportedVideoInfo(): SupportedVideoMime | null {
+  if (hasWebCodecsVideoEncoder()) {
+    return {
+      mimeType: "video/mp4",
+      baseMimeType: "video/mp4",
+      extension: "mp4",
+      instagramCompatible: true,
+    };
+  }
   if (typeof window === "undefined" || typeof MediaRecorder === "undefined") {
     return null;
   }
@@ -146,10 +166,74 @@ export function isVideoExportSupported(): boolean {
   return Boolean(getSupportedVideoInfo());
 }
 
-export async function exportAnimatedVideo(
-  params: ExportFrameParams,
+async function exportAnimatedVideoWithWebCodecs(
+  canvas: HTMLCanvasElement,
+  renderAt: (elapsedMs: number) => void,
+  durationMs: number,
   onProgress?: (percent: number) => void
-): Promise<ShareExportResult> {
+): Promise<Blob | null> {
+  if (!hasWebCodecsVideoEncoder()) {
+    return null;
+  }
+  const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, Quality, canEncodeVideo } =
+    await import("mediabunny");
+  const quality = new Quality({ bitrate: VIDEO_BITRATE_BPS });
+  const canEncodeAvc = await canEncodeVideo("avc", {
+    width: canvas.width,
+    height: canvas.height,
+    quality,
+    frameRate: STORY_VIDEO_FPS,
+  });
+  if (!canEncodeAvc) {
+    return null;
+  }
+
+  const target = new BufferTarget();
+  const output = new Output({
+    format: new Mp4OutputFormat({ fastStart: "in-memory" }),
+    target,
+  });
+  const source = new CanvasSource(canvas, {
+    codec: "avc",
+    quality,
+    keyFrameInterval: 2,
+  });
+  output.addVideoTrack(source, { frameRate: STORY_VIDEO_FPS });
+  await output.start();
+
+  const totalFrames = Math.ceil((durationMs / 1000) * STORY_VIDEO_FPS);
+  const frameDurationSec = 1 / STORY_VIDEO_FPS;
+
+  try {
+    for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
+      const timestampSec = frameIndex / STORY_VIDEO_FPS;
+      renderAt(timestampSec * 1000);
+      await source.add(timestampSec, frameDurationSec);
+      onProgress?.(Math.min(99, Math.round(((frameIndex + 1) / totalFrames) * 100)));
+      if (frameIndex % 15 === 14) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    }
+    source.close();
+    await output.finalize();
+  } catch (error) {
+    await output.cancel().catch(() => void 0);
+    throw error;
+  }
+
+  if (!target.buffer) {
+    throw new Error("Não foi possível finalizar o vídeo MP4.");
+  }
+  onProgress?.(100);
+  return new Blob([target.buffer], { type: "video/mp4" });
+}
+
+async function exportAnimatedVideoWithMediaRecorder(
+  canvas: HTMLCanvasElement,
+  renderAt: (elapsedMs: number) => void,
+  durationMs: number,
+  onProgress?: (percent: number) => void
+): Promise<{ blob: Blob; supported: SupportedVideoMime }> {
   if (typeof MediaRecorder === "undefined") {
     throw new Error("Seu navegador não suporta gravação de vídeo animado. Use o modo Foto.");
   }
@@ -157,22 +241,15 @@ export async function exportAnimatedVideo(
   if (!supported) {
     throw new Error("Nenhum formato de vídeo compatível encontrado neste navegador.");
   }
-
-  const spec = getShareFormat(params.format);
-  const durationMs = params.durationMs ?? 5000;
-  const canvas = document.createElement("canvas");
-  canvas.width = spec.videoWidth;
-  canvas.height = spec.videoHeight;
-  const ctx = canvas.getContext("2d");
-  if (!ctx || typeof canvas.captureStream !== "function") {
+  if (typeof canvas.captureStream !== "function") {
     throw new Error("Captura de vídeo indisponível neste navegador.");
   }
 
-  const stream = canvas.captureStream(30);
+  const stream = canvas.captureStream(STORY_VIDEO_FPS);
   const chunks: BlobPart[] = [];
   const recorder = new MediaRecorder(stream, {
     mimeType: supported.mimeType,
-    videoBitsPerSecond: 4_500_000,
+    videoBitsPerSecond: VIDEO_BITRATE_BPS,
   });
 
   recorder.ondataavailable = (event) => {
@@ -181,14 +258,78 @@ export async function exportAnimatedVideo(
     }
   };
 
+  const stopTracks = () => {
+    stream.getTracks().forEach((track) => track.stop());
+  };
+
+  const startedPromise = new Promise<void>((resolve, reject) => {
+    recorder.onstart = () => resolve();
+    recorder.addEventListener("error", () => reject(new Error("Erro ao iniciar gravação do vídeo.")), { once: true });
+  });
+
   const stopPromise = new Promise<Blob>((resolve, reject) => {
     recorder.onstop = () => {
+      stopTracks();
       resolve(new Blob(chunks, { type: supported.baseMimeType }));
     };
     recorder.onerror = () => {
+      stopTracks();
       reject(new Error("Erro ao gravar vídeo animado."));
     };
   });
+
+  renderAt(0);
+  recorder.start(1000);
+  await startedPromise;
+  const startTime = performance.now();
+  const minFrameIntervalMs = 1000 / STORY_VIDEO_FPS;
+  let lastRenderAt = startTime;
+
+  await new Promise<void>((resolve) => {
+    const tick = (now: number) => {
+      const elapsed = Math.max(0, now - startTime);
+      const clamped = Math.min(elapsed, durationMs);
+      if (now - lastRenderAt >= minFrameIntervalMs || elapsed >= durationMs) {
+        renderAt(clamped);
+        lastRenderAt = now;
+        onProgress?.(Math.min(99, Math.round((clamped / durationMs) * 100)));
+      }
+      if (elapsed >= durationMs) {
+        resolve();
+        return;
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+
+  if (recorder.state !== "inactive") {
+    try {
+      recorder.requestData();
+    } catch {
+      void 0;
+    }
+    recorder.stop();
+  }
+
+  const blob = await stopPromise;
+  onProgress?.(100);
+  return { blob, supported };
+}
+
+export async function exportAnimatedVideo(
+  params: ExportFrameParams,
+  onProgress?: (percent: number) => void
+): Promise<ShareExportResult> {
+  const spec = getShareFormat(params.format);
+  const durationMs = resolveVideoDurationMs(params.durationMs);
+  const canvas = document.createElement("canvas");
+  canvas.width = spec.videoWidth;
+  canvas.height = spec.videoHeight;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("Captura de vídeo indisponível neste navegador.");
+  }
 
   const renderAt = (elapsedMs: number) => {
     params.preset.render({
@@ -207,31 +348,32 @@ export async function exportAnimatedVideo(
     });
   };
 
-  renderAt(0);
-  recorder.start(250);
-  const startTime = performance.now();
-
-  await new Promise<void>((resolve) => {
-    const tick = (now: number) => {
-      const elapsed = now - startTime;
-      const clamped = Math.min(elapsed, durationMs);
-      renderAt(clamped);
-      onProgress?.(Math.min(100, Math.round((clamped / durationMs) * 100)));
-      if (elapsed >= durationMs) {
-        resolve();
-        return;
-      }
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  });
-
-  if (recorder.state !== "inactive") {
-    recorder.stop();
+  let mp4Blob: Blob | null = null;
+  if (hasWebCodecsVideoEncoder()) {
+    try {
+      mp4Blob = await exportAnimatedVideoWithWebCodecs(canvas, renderAt, durationMs, onProgress);
+    } catch {
+      mp4Blob = null;
+    }
   }
-  stream.getTracks().forEach((track) => track.stop());
 
-  const blob = await stopPromise;
+  if (mp4Blob) {
+    const fileName = buildShareFileName(params.brandSlug, `${params.preset.id}-animado`, params.format, "mp4");
+    const file = new File([mp4Blob], fileName, { type: "video/mp4" });
+    return {
+      file,
+      blob: mp4Blob,
+      mimeType: "video/mp4",
+      isVideo: true,
+    };
+  }
+
+  const { blob, supported } = await exportAnimatedVideoWithMediaRecorder(
+    canvas,
+    renderAt,
+    durationMs,
+    onProgress
+  );
   const fileName = buildShareFileName(
     params.brandSlug,
     `${params.preset.id}-animado`,

@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { ArrowUpRight, Calendar, Images, ShoppingBag } from "lucide-react";
 import {
@@ -10,6 +10,9 @@ import {
 import { withAlpha } from "@/lib/brand-colors";
 import { ClientLogo } from "@/themes/brand-marks";
 import { ClientThemeConfig } from "@/themes/types";
+
+const FIRST_PREVIEW_SWAP_MS = 650;
+const NEXT_PREVIEW_SWAP_MS = 1150;
 
 interface EventShowcaseGridProps {
   events: PublicEvent[];
@@ -43,11 +46,104 @@ function EventShowcaseCard({
   theme: ClientThemeConfig;
   showModeBadge: boolean;
 }) {
-  const previewIds = eventItem.preview_file_ids ?? [];
-  const [previewIndex, setPreviewIndex] = useState(0);
-  const [imageLoaded, setImageLoaded] = useState(false);
+  const previewIds = useMemo(
+    () => eventItem.preview_file_ids ?? [],
+    [eventItem.preview_file_ids],
+  );
+  const [failedIds, setFailedIds] = useState<Record<string, true>>({});
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [previousId, setPreviousId] = useState<string | null>(null);
+  const [isHovered, setIsHovered] = useState(false);
+  const [coverLoaded, setCoverLoaded] = useState(false);
+  const loadedIdsRef = useRef<Set<string>>(new Set());
+  const hoverStepRef = useRef(0);
 
-  const activePreviewId = previewIndex < previewIds.length ? previewIds[previewIndex] : null;
+  const validIds = useMemo(
+    () => previewIds.filter((id) => !failedIds[id]),
+    [previewIds, failedIds],
+  );
+
+  const safeIndex = validIds.length > 0 ? activeIndex % validIds.length : 0;
+  const activePreviewId = validIds.length > 0 ? validIds[safeIndex] : null;
+  const underlayId =
+    previousId && previousId !== activePreviewId && !failedIds[previousId]
+      ? previousId
+      : null;
+
+  useEffect(() => {
+    if (!isHovered || validIds.length <= 1 || !activePreviewId) return;
+
+    let cancelled = false;
+    let timerDone = false;
+    let imageReady = false;
+
+    const nextIndex = (safeIndex + 1) % validIds.length;
+    const nextId = validIds[nextIndex];
+    const nextUrl = getPublicEventImageUrl(eventItem.id, nextId, "thumb");
+    const delayMs = hoverStepRef.current === 0 ? FIRST_PREVIEW_SWAP_MS : NEXT_PREVIEW_SWAP_MS;
+
+    const commitAdvance = () => {
+      if (cancelled || !timerDone || !imageReady) return;
+      hoverStepRef.current += 1;
+      setPreviousId(activePreviewId);
+      setActiveIndex(nextIndex);
+
+      if (validIds.length > 2) {
+        const upcomingId = validIds[(nextIndex + 1) % validIds.length];
+        if (!loadedIdsRef.current.has(upcomingId)) {
+          const warmer = new Image();
+          warmer.decoding = "async";
+          warmer.onload = () => {
+            loadedIdsRef.current.add(upcomingId);
+          };
+          warmer.src = getPublicEventImageUrl(eventItem.id, upcomingId, "thumb");
+        }
+      }
+    };
+
+    if (loadedIdsRef.current.has(nextId)) {
+      imageReady = true;
+    } else {
+      const preloader = new Image();
+      preloader.decoding = "async";
+      preloader.onload = () => {
+        loadedIdsRef.current.add(nextId);
+        if (cancelled) return;
+        imageReady = true;
+        commitAdvance();
+      };
+      preloader.onerror = () => {
+        if (cancelled) return;
+        setFailedIds((prev) => (prev[nextId] ? prev : { ...prev, [nextId]: true }));
+      };
+      preloader.src = nextUrl;
+    }
+
+    const timer = window.setTimeout(() => {
+      timerDone = true;
+      commitAdvance();
+    }, delayMs);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [activePreviewId, eventItem.id, isHovered, safeIndex, validIds]);
+
+  const handleMouseEnter = () => {
+    hoverStepRef.current = 0;
+    setIsHovered(true);
+  };
+
+  const handleMouseLeave = () => {
+    setIsHovered(false);
+    hoverStepRef.current = 0;
+    if (safeIndex !== 0 && activePreviewId) {
+      setPreviousId(activePreviewId);
+      setActiveIndex(0);
+    }
+  };
+
   const isPaid = eventItem.delivery_mode === "paid";
   const isIndexing = eventItem.index_status === "indexing";
   const dateLabel = formatEventDate(eventItem.indexed_at || eventItem.created_at);
@@ -67,6 +163,8 @@ function EventShowcaseCard({
   return (
     <Link
       to={`/eventos/${eventItem.slug}`}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
       className={`group relative flex flex-col overflow-hidden border shadow-[0_8px_24px_-18px_rgba(15,17,21,0.16)] hover:-translate-y-0.5 active:scale-[0.985] transition-all duration-150 ${theme.cardRadiusClass}`}
       style={{
         borderColor: theme.border,
@@ -82,26 +180,66 @@ function EventShowcaseCard({
       >
         {activePreviewId ? (
           <>
-            {!imageLoaded && (
+            {!coverLoaded && !underlayId && (
               <div
                 className="absolute inset-0 animate-pulse"
                 style={{ backgroundColor: theme.surfaceMutedBg }}
               />
             )}
-            <img
-              src={getPublicEventImageUrl(eventItem.id, activePreviewId, "thumb")}
-              alt={`Capa de ${eventItem.name}`}
-              loading="lazy"
-              decoding="async"
-              onLoad={() => setImageLoaded(true)}
-              onError={() => {
-                setImageLoaded(false);
-                setPreviewIndex((prev) => prev + 1);
-              }}
-              className={`h-full w-full object-cover transition-all duration-300 group-hover:scale-[1.04] ${
-                imageLoaded ? "opacity-100" : "opacity-0"
-              }`}
-            />
+            <div className="absolute inset-0 transition-transform duration-500 ease-out group-hover:scale-[1.04]">
+              {underlayId && (
+                <img
+                  src={getPublicEventImageUrl(eventItem.id, underlayId, "thumb")}
+                  alt=""
+                  aria-hidden="true"
+                  decoding="async"
+                  draggable={false}
+                  className="absolute inset-0 h-full w-full object-cover"
+                />
+              )}
+              <img
+                key={activePreviewId}
+                src={getPublicEventImageUrl(eventItem.id, activePreviewId, "thumb")}
+                alt={`Capa de ${eventItem.name}`}
+                loading={underlayId ? "eager" : "lazy"}
+                decoding="async"
+                draggable={false}
+                onLoad={() => {
+                  loadedIdsRef.current.add(activePreviewId);
+                  setCoverLoaded(true);
+                }}
+                onError={() => {
+                  setFailedIds((prev) =>
+                    prev[activePreviewId] ? prev : { ...prev, [activePreviewId]: true },
+                  );
+                }}
+                className={`absolute inset-0 h-full w-full object-cover ${
+                  underlayId
+                    ? "fm-cover-fade"
+                    : `transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`
+                }`}
+              />
+            </div>
+
+            {validIds.length > 1 && (
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/50 via-black/15 to-transparent px-3 pt-6 pb-2.5 transition-opacity duration-200 ${
+                  isHovered ? "opacity-100" : "opacity-0"
+                }`}
+              >
+                <div className="flex items-center gap-1">
+                  {validIds.map((id, idx) => (
+                    <span
+                      key={id}
+                      className={`h-[3px] flex-1 rounded-full transition-colors duration-200 ${
+                        idx === safeIndex ? "bg-white" : "bg-white/35"
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
           </>
         ) : (
           <div

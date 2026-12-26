@@ -16,6 +16,14 @@ const VALID_CATEGORIES = new Set<TenantCategory>([
   "corporativo",
 ]);
 
+let landingChunkPreloaded = false;
+
+function preloadLandingPage() {
+  if (landingChunkPreloaded) return;
+  landingChunkPreloaded = true;
+  void import("./landing");
+}
+
 function parseCategoryParam(value: string | null): TenantCategory | null {
   if (!value) return null;
   return VALID_CATEGORIES.has(value as TenantCategory) ? (value as TenantCategory) : null;
@@ -93,7 +101,12 @@ export default function HubPage() {
 
   return (
     <div className="min-h-[100dvh] flex flex-col bg-[#F7F8FA] text-[#0F1115]">
-      <HubHeader searchQuery={searchQuery} onSearchChange={setSearchQuery} />
+      <HubHeader
+        variant="directory"
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        onPreloadLanding={preloadLandingPage}
+      />
 
       <main className="flex-1 w-full pb-12">
         <HubHero
@@ -167,7 +180,7 @@ export default function HubPage() {
         </section>
       </main>
 
-      <HubFooter />
+      <HubFooter onPreloadLanding={preloadLandingPage} />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "react-router-dom";
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -26,6 +27,8 @@ import { EUAKI_FLASH_PATH, EUAKI_MONOGRAM_PATH, ClientLogo, EuakiMark } from "@/
 import { resolveClientTheme } from "@/themes/registry";
 import { navigateWithTransition, prefetchOrigin } from "@/components/layout/domain-transition";
 import { loadHubClients, readCachedHubClients } from "./hub-clients-cache";
+import { HubHeader } from "./components/hub-header";
+import { CONTACT_EMAIL, HubFooter } from "./components/hub-footer";
 import { LandingHubSection } from "./components/landing-hub-section";
 import "./landing.css";
 
@@ -66,6 +69,7 @@ const PHOTOS: readonly PhotoFrame[] = [
 ];
 
 const AUTO_ADVANCE_MS = 4600;
+const INTRO_DURATION_MS = 1050;
 
 const STEPS = [
   {
@@ -166,10 +170,11 @@ const GROUP_FACES: readonly GroupFace[] = [
   { x: 79, y: 69, width: 22 },
 ];
 
-const EMAIL = "contact@euaki.app";
+const PROPOSAL_SUBJECT = "Proposta para meu evento";
 const MESSAGE =
   "Oi, euaki! Quero uma proposta para o meu evento.\n\nTipo de evento: \nData: \nPúblico estimado: \n";
-const MAILTO = `mailto:${EMAIL}?subject=${encodeURIComponent("Proposta para meu evento")}&body=${encodeURIComponent(MESSAGE)}`;
+const MAILTO = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(PROPOSAL_SUBJECT)}&body=${encodeURIComponent(MESSAGE)}`;
+const GMAIL_COMPOSE = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(CONTACT_EMAIL)}&su=${encodeURIComponent(PROPOSAL_SUBJECT)}&body=${encodeURIComponent(MESSAGE)}`;
 
 let hubChunkPreloaded = false;
 
@@ -183,42 +188,48 @@ function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function useRevealOnce<T extends HTMLElement>(threshold = 0.16) {
-  const [node, setNode] = useState<T | null>(null);
-  const [visible, setVisible] = useState(() => prefersReducedMotion());
-
-  const ref = useCallback((element: T | null) => {
-    setNode(element);
-  }, []);
+function useRevealElement<T extends HTMLElement>(threshold = 0.05) {
+  const observerRef = useRef<IntersectionObserver | null>(null);
 
   useEffect(() => {
-    if (visible || !node) return;
-    if (typeof IntersectionObserver === "undefined") {
-      setVisible(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setVisible(true);
-          observer.disconnect();
-        }
-      },
-      { threshold, rootMargin: "0px 0px -40px 0px" },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [node, threshold, visible]);
+    return () => {
+      observerRef.current?.disconnect();
+      observerRef.current = null;
+    };
+  }, []);
 
-  return { ref, visible };
-}
+  return useCallback(
+    (node: T | null) => {
+      observerRef.current?.disconnect();
+      observerRef.current = null;
+      if (!node || node.dataset.visible === "true") return;
 
-function Brand() {
-  return (
-    <Link className="eu-brand" to="/" onClick={() => window.scrollTo({ top: 0 })}>
-      <EuakiMark size={26} />
-      <span>euaki</span>
-    </Link>
+      if (prefersReducedMotion() || typeof IntersectionObserver === "undefined") {
+        node.dataset.visible = "true";
+        return;
+      }
+
+      const rect = node.getBoundingClientRect();
+      if (rect.top < window.innerHeight * 0.96) {
+        node.dataset.visible = "true";
+        return;
+      }
+
+      node.dataset.visible = "false";
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) {
+            node.dataset.visible = "true";
+            observer.disconnect();
+            observerRef.current = null;
+          }
+        },
+        { threshold, rootMargin: "0px 0px 40px 0px" },
+      );
+      observer.observe(node);
+      observerRef.current = observer;
+    },
+    [threshold],
   );
 }
 
@@ -246,8 +257,15 @@ function FocusReticle({
         <path
           d="M3 25V9Q3 3 9 3H25 M75 3H91Q97 3 97 9V25 M97 75V91Q97 97 91 97H75 M25 97H9Q3 97 3 91V75"
           fill="none"
+          stroke="rgba(15, 17, 21, 0.42)"
+          strokeWidth="5"
+          strokeLinecap="round"
+        />
+        <path
+          d="M3 25V9Q3 3 9 3H25 M75 3H91Q97 3 97 9V25 M97 75V91Q97 97 91 97H75 M25 97H9Q3 97 3 91V75"
+          fill="none"
           stroke="white"
-          strokeWidth="2.5"
+          strokeWidth="2.6"
           strokeLinecap="round"
         />
       </svg>
@@ -268,7 +286,7 @@ function ShutterOverlay() {
   );
 }
 
-function PhotoStage() {
+const PhotoStage = memo(function PhotoStage() {
   const reduced = prefersReducedMotion();
   const [slide, setSlide] = useState({ current: 0, previous: null as number | null, dir: 1, seq: 0 });
   const [stage, setStage] = useState<"idle" | "intro" | "ready">(() => {
@@ -279,33 +297,35 @@ function PhotoStage() {
   const [take, setTake] = useState(0);
   const [pulse, setPulse] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [inView, setInView] = useState(true);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef({ active: false, pointerId: -1, startX: 0, deltaX: 0 });
 
   useEffect(() => {
-    if (stage !== "idle") return;
     const node = stageRef.current;
     if (!node || typeof IntersectionObserver === "undefined") {
-      setStage("intro");
+      setStage((current) => (current === "idle" ? "intro" : current));
+      setInView(true);
       return;
     }
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setStage("intro");
-          observer.disconnect();
+        const visibleNow = entries.some((entry) => entry.isIntersecting);
+        setInView(visibleNow);
+        if (visibleNow) {
+          setStage((current) => (current === "idle" ? "intro" : current));
         }
       },
-      { threshold: 0.25 },
+      { threshold: 0.05 },
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [stage]);
+  }, []);
 
   useEffect(() => {
     if (stage !== "intro") return;
-    const timer = window.setTimeout(() => setStage("ready"), 1680);
+    const timer = window.setTimeout(() => setStage("ready"), INTRO_DURATION_MS);
     return () => window.clearTimeout(timer);
   }, [stage, take]);
 
@@ -328,14 +348,14 @@ function PhotoStage() {
   }, []);
 
   useEffect(() => {
-    if (stage !== "ready" || paused || reduced) return;
+    if (stage !== "ready" || paused || reduced || !inView) return;
     const timer = window.setTimeout(() => {
       if (document.visibilityState === "visible") {
         move(1);
       }
     }, AUTO_ADVANCE_MS);
     return () => window.clearTimeout(timer);
-  }, [stage, paused, reduced, slide.seq, move]);
+  }, [stage, paused, reduced, inView, slide.seq, move]);
 
   const replay = () => {
     if (prefersReducedMotion()) return;
@@ -526,9 +546,9 @@ function PhotoStage() {
       </div>
     </div>
   );
-}
+});
 
-function OrganizerPreview({ visible }: { visible: boolean }) {
+const OrganizerPreview = memo(function OrganizerPreview() {
   const [themeIndex, setThemeIndex] = useState(0);
   const [faceState, setFaceState] = useState<{ index: number | null; scanKey: number }>({
     index: null,
@@ -554,7 +574,7 @@ function OrganizerPreview({ visible }: { visible: boolean }) {
   const activeFace = faceState.index === null ? null : GROUP_FACES[faceState.index];
 
   return (
-    <div className="eu-example" data-visible={visible} style={previewStyle}>
+    <div className="eu-example" style={previewStyle}>
       <div className="eu-example-media" onClick={cycleFace}>
         <img
           src="/festa.webp"
@@ -616,7 +636,7 @@ function OrganizerPreview({ visible }: { visible: boolean }) {
       </div>
     </div>
   );
-}
+});
 
 function ContactEmail() {
   const [copied, setCopied] = useState(false);
@@ -629,7 +649,7 @@ function ContactEmail() {
 
   const copyEmail = async () => {
     try {
-      await navigator.clipboard.writeText(EMAIL);
+      await navigator.clipboard.writeText(CONTACT_EMAIL);
       setCopied(true);
     } catch {
       setCopied(false);
@@ -639,7 +659,7 @@ function ContactEmail() {
   return (
     <div className="eu-email-row">
       <a className="eu-email-link" href={MAILTO}>
-        {EMAIL}
+        {CONTACT_EMAIL}
       </a>
       <button
         type="button"
@@ -649,6 +669,7 @@ function ContactEmail() {
         onClick={() => void copyEmail()}
       >
         {copied ? <Check size={14} /> : <Copy size={14} />}
+        <span>{copied ? "Copiado" : "Copiar"}</span>
       </button>
       <span className="sr-only" aria-live="polite">
         {copied ? "E-mail copiado" : ""}
@@ -659,17 +680,15 @@ function ContactEmail() {
 
 export default function LandingPage() {
   const navigate = useNavigate();
-  const [scrolled, setScrolled] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [hubClients, setHubClients] = useState<HubClient[]>(() => readCachedHubClients() ?? []);
   const [isLoadingClients, setIsLoadingClients] = useState(() => readCachedHubClients() === null);
-  const progressRef = useRef<HTMLDivElement | null>(null);
 
-  const hubReveal = useRevealOnce<HTMLElement>(0.1);
-  const proofReveal = useRevealOnce<HTMLDivElement>(0.25);
-  const stepsReveal = useRevealOnce<HTMLElement>(0.18);
-  const orgReveal = useRevealOnce<HTMLElement>(0.18);
-  const contactReveal = useRevealOnce<HTMLElement>(0.2);
+  const hubRevealRef = useRevealElement<HTMLElement>(0.05);
+  const proofRevealRef = useRevealElement<HTMLDivElement>(0.1);
+  const stepsRevealRef = useRevealElement<HTMLElement>(0.08);
+  const orgRevealRef = useRevealElement<HTMLElement>(0.08);
+  const contactRevealRef = useRevealElement<HTMLElement>(0.08);
 
   useEffect(() => {
     let active = true;
@@ -684,30 +703,6 @@ export default function LandingPage() {
       });
     return () => {
       active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let frame = 0;
-    const updateScroll = () => {
-      frame = 0;
-      const y = window.scrollY;
-      setScrolled(y > 12);
-      const bar = progressRef.current;
-      if (bar) {
-        const max = document.documentElement.scrollHeight - window.innerHeight;
-        const ratio = max > 0 ? Math.min(1, Math.max(0, y / max)) : 0;
-        bar.style.transform = `scaleX(${ratio})`;
-      }
-    };
-    const onScroll = () => {
-      if (!frame) frame = window.requestAnimationFrame(updateScroll);
-    };
-    updateScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      if (frame) window.cancelAnimationFrame(frame);
     };
   }, []);
 
@@ -742,26 +737,7 @@ export default function LandingPage() {
     <div className="eu">
       <title>euaki | Encontre suas fotos com uma selfie</title>
 
-      <header className={scrolled ? "eu-header is-scrolled" : "eu-header"}>
-        <div className="eu-wrap eu-header-inner">
-          <Brand />
-          <nav aria-label="Navegação principal">
-            <a href="#eventos">Eventos</a>
-            <a href="#como-funciona">Como funciona</a>
-            <a href="#recursos">Para organizadores</a>
-          </nav>
-          <Link
-            to="/app"
-            viewTransition
-            className="eu-button eu-button-sm"
-            onMouseEnter={preloadHubPage}
-            onFocus={preloadHubPage}
-          >
-            Ver eventos <ArrowUpRight size={15} />
-          </Link>
-        </div>
-        <div ref={progressRef} className="eu-scroll-progress" aria-hidden="true" />
-      </header>
+      <HubHeader variant="landing" onPreloadHub={preloadHubPage} showProgress />
 
       <main>
         <section className="eu-wrap eu-hero">
@@ -894,11 +870,10 @@ export default function LandingPage() {
           searchQuery={searchQuery}
           onClearSearch={() => setSearchQuery("")}
           onPreloadHub={preloadHubPage}
-          visible={hubReveal.visible}
-          sectionRef={hubReveal.ref}
+          sectionRef={hubRevealRef}
         />
 
-        <div ref={proofReveal.ref} className="eu-proof" data-visible={proofReveal.visible}>
+        <div ref={proofRevealRef} className="eu-proof">
           <div className="eu-wrap eu-proof-inner">
             <div className="eu-proof-thumbs" aria-hidden="true">
               <img
@@ -945,9 +920,8 @@ export default function LandingPage() {
 
         <section
           id="como-funciona"
-          ref={stepsReveal.ref}
+          ref={stepsRevealRef}
           className="eu-wrap eu-section"
-          data-visible={stepsReveal.visible}
         >
           <h2 className="eu-reveal-heading">
             <span className="eu-muted-line">Milhares de fotos.</span>
@@ -967,11 +941,10 @@ export default function LandingPage() {
 
         <section
           id="recursos"
-          ref={orgReveal.ref}
+          ref={orgRevealRef}
           className="eu-wrap eu-section eu-organizers"
-          data-visible={orgReveal.visible}
         >
-          <OrganizerPreview visible={orgReveal.visible} />
+          <OrganizerPreview />
           <div className="eu-organizers-copy">
             <p className="eu-eyebrow">Para organizadores</p>
             <h2>
@@ -992,9 +965,8 @@ export default function LandingPage() {
 
         <section
           id="contato"
-          ref={contactReveal.ref}
+          ref={contactRevealRef}
           className="eu-wrap eu-contact-wrap"
-          data-visible={contactReveal.visible}
         >
           <div className="eu-contact">
             <div className="eu-contact-lead">
@@ -1014,6 +986,16 @@ export default function LandingPage() {
                 <a className="eu-button eu-button-yellow" href={MAILTO}>
                   Pedir uma proposta <ArrowUpRight size={17} />
                 </a>
+                <a
+                  className="eu-button eu-button-dark-outline"
+                  href={GMAIL_COMPOSE}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Abrir no Gmail <ArrowUpRight size={16} />
+                </a>
+              </div>
+              <div className="eu-contact-email-wrap">
                 <ContactEmail />
               </div>
             </div>
@@ -1021,20 +1003,7 @@ export default function LandingPage() {
         </section>
       </main>
 
-      <footer className="eu-footer">
-        <div className="eu-wrap eu-footer-inner">
-          <Brand />
-          <Link
-            to="/app"
-            viewTransition
-            className="eu-link-quiet"
-            onMouseEnter={preloadHubPage}
-            onFocus={preloadHubPage}
-          >
-            Buscar minhas fotos <ArrowUpRight size={15} />
-          </Link>
-        </div>
-      </footer>
+      <HubFooter onPreloadHub={preloadHubPage} />
     </div>
   );
 }

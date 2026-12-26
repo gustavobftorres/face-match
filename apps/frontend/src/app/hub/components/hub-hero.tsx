@@ -1,6 +1,5 @@
 import { motion, useReducedMotion } from "framer-motion";
 import { Search, X } from "lucide-react";
-import { EuakiMark } from "@/themes/brand-marks";
 import { fadeInUp } from "@/lib/animations";
 
 interface HubHeroProps {
@@ -14,7 +13,7 @@ export function HubHero({ searchQuery, onSearchChange, quickTerms }: HubHeroProp
 
   return (
     <section
-      className="relative w-full border-b border-zinc-200/80 bg-white pt-10 sm:pt-14 pb-9 sm:pb-12 px-4 sm:px-6 overflow-hidden"
+      className="relative w-full border-b border-zinc-200/80 bg-white pt-9 sm:pt-12 pb-9 sm:pb-12 px-4 sm:px-6 overflow-hidden"
       style={{
         backgroundImage: "radial-gradient(rgba(15, 17, 21, 0.06) 1px, transparent 1px)",
         backgroundSize: "24px 24px",
@@ -31,20 +30,13 @@ export function HubHero({ searchQuery, onSearchChange, quickTerms }: HubHeroProp
         animate="visible"
         className="relative z-10 mx-auto max-w-2xl text-center space-y-5"
       >
-        <div className="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 shadow-[0_2px_10px_-4px_rgba(15,17,21,0.1)]">
-          <EuakiMark size={20} />
-          <span className="text-xs font-semibold tracking-[-0.01em] text-[#0F1115]">
-            euaki
-          </span>
-        </div>
-
         <div className="space-y-2">
           <h1 className="text-3xl sm:text-5xl font-semibold tracking-[-0.035em] leading-[1.06] text-[#0F1115]">
             Encontre suas fotos<span className="text-[#E5B40E]">.</span>
           </h1>
 
           <p className="text-sm sm:text-base text-[#5C6470]">
-            Encontre suas fotos em segundos.
+            Escolha a marca ou busque pelo nome do seu evento.
           </p>
         </div>
 

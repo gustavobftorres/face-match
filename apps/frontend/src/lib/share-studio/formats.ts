@@ -141,6 +141,16 @@ export function buildWhatsAppShareUrl(text: string): string {
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
+export const MIN_STORY_VIDEO_DURATION_MS = 15_000;
+export const STORY_VIDEO_FPS = 30;
+
+export function resolveVideoDurationMs(requestedMs?: number): number {
+  if (typeof requestedMs !== "number" || !Number.isFinite(requestedMs)) {
+    return MIN_STORY_VIDEO_DURATION_MS;
+  }
+  return Math.max(MIN_STORY_VIDEO_DURATION_MS, Math.round(requestedMs));
+}
+
 export const PREFERRED_VIDEO_MIME_TYPES = [
   "video/mp4;codecs=avc1.42E01E",
   "video/mp4;codecs=avc1.4D401E",

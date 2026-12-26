@@ -41,6 +41,7 @@ import {
   buildShareCaption,
   buildWhatsAppShareUrl,
   getShareFormat,
+  resolveVideoDurationMs,
   SHARE_FORMAT_LIST,
 } from "@/lib/share-studio/formats";
 import { ShareAspectRatio, ShareBrandProfile, ShareExportResult, ShareMediaMode } from "@/lib/share-studio/types";
@@ -774,7 +775,7 @@ export function PhotoShareStudio({
           {exportingAction && mediaMode === "video" && (
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px]" style={{ color: theme.inkMuted }}>
-                <span>Gerando vídeo...</span>
+                <span>Gerando vídeo ({Math.round(resolveVideoDurationMs(profile.animationDurationMs) / 1000)}s)...</span>
                 <span className="font-medium" style={{ color: theme.ink }}>
                   {videoProgress}%
                 </span>

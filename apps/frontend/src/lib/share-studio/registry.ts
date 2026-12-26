@@ -1,6 +1,6 @@
 import { ClientThemeKey, Tenant } from "@/lib/tenant-api";
 import { ClientThemeConfig } from "@/themes/types";
-import { extractInstagramHandle } from "./formats";
+import { extractInstagramHandle, MIN_STORY_VIDEO_DURATION_MS } from "./formats";
 import { SIQUI_SHARE_PRESETS } from "./siqui-frames";
 import { ShareBrandProfile } from "./types";
 
@@ -20,7 +20,7 @@ function buildDisabledProfile(
     brandHandle: extractInstagramHandle(tenant?.instagram_url, ""),
     defaultFormat: "story",
     defaultFrameId: "",
-    animationDurationMs: 5000,
+    animationDurationMs: MIN_STORY_VIDEO_DURATION_MS,
     presets: [],
   };
 }
@@ -33,7 +33,7 @@ const SHARE_BRAND_REGISTRY: Record<ClientThemeKey, ShareProfileFactory> = {
     brandHandle: extractInstagramHandle(tenant?.instagram_url, "@_siqui"),
     defaultFormat: "story",
     defaultFrameId: SIQUI_SHARE_PRESETS[0].id,
-    animationDurationMs: 5000,
+    animationDurationMs: MIN_STORY_VIDEO_DURATION_MS,
     presets: SIQUI_SHARE_PRESETS,
   }),
   anyclub: (tenant) => buildDisabledProfile("anyclub", tenant),
